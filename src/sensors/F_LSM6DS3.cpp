@@ -22,6 +22,7 @@ int LSM6DS3::init(calData cal, uint8_t address)
 			return -1;
 		}
 	}
+	tRes = (IMUWhoAmI == LSM6DS3TR_C_WHOAMI_DEFAULT_VALUE) ? 256.f : 16.f;
 
 	// reset device
 	writeByteI2C(wire, IMUAddress, LSM6DS3_CTRL3_C, 0x01);   // Toggle softreset
@@ -69,8 +70,8 @@ void LSM6DS3::update() {
 	gx = ((float)IMUCount[1] * gRes - calibration.gyroBias[1]);
 	gz = ((float)IMUCount[2] * gRes - calibration.gyroBias[2]);
 
-	float temp = ((((int16_t)rawData[1]) << 8) | rawData[0]);
-	temperature = (temp / 8) + 25.f;
+	int16_t temp = (int16_t)(((uint16_t)rawData[1] << 8) | rawData[0]);	// cast after combining so the sign bit is kept
+	temperature = ((float)temp / tRes) + 25.f;
 
 	float aArr[3] = {ax, ay, az};
 	float gArr[3] = {gx, gy, gz};

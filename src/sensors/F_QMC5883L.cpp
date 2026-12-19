@@ -51,7 +51,8 @@ void QMC5883L::update()
 	mz = ((float)(magCount[2] * mRes - calibration.magBias[2]) * calibration.magScale[2]);  //mul by 100 to convert from G to µT
 	
 	readBytesI2C(wire, IMUAddress, QMC5883L_T_LSB, 2, &rawData[0]);
-	temperature = (float)((((int16_t)rawData[1] << 8) | rawData[0]) * tRes) + 20.f;
+	int16_t rawTemp = (int16_t)(((uint16_t)rawData[1] << 8) | rawData[0]);
+	temperature = (float)rawTemp * tRes + 20.f;
 	float mArr[3] = {mx, my, mz};
 	const int8_t* gm = GEO_MAP[geometryIndex];
 	mag.magX = applyGeo(gm[0], mArr);

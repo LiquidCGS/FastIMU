@@ -117,6 +117,7 @@ private:
 	int currentGyroLPF = 0;
 
 	float temperature = 0.f;
+	float tRes = 16.f;
 	AccelData accel = { 0 };
 	GyroData gyro = { 0 };
 

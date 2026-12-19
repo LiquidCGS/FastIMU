@@ -85,7 +85,8 @@ void QMI8658::update() {
 
 	uint8_t buf[2];
 	readBytesI2C(wire, IMUAddress, QMI8658_TEMP_L, 2, &buf[0]);
-	temperature = ((float)buf[1] + (float)buf[0] / 256);	
+	int16_t rawTemp = (int16_t)(((uint16_t)buf[1] << 8) | buf[0]);	// signed, 256 LSB/degC
+	temperature = (float)rawTemp / 256.f;
 }
 
 void QMI8658::getAccel(AccelData* out)

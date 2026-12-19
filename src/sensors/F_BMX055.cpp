@@ -94,10 +94,10 @@ void BMX055::update()
 	if (accelReady) {
 		readBytesI2C(wire, AccelAddress, BMX055_ACCD_X_LSB, 7, &rawDataAccel[0]);
 		accel.timestamp = micros();
-		AccelCount[0] = ((rawDataAccel[1] << 8) | (rawDataAccel[0] & 0xF0)) >> 4;
-		AccelCount[1] = ((rawDataAccel[3] << 8) | (rawDataAccel[2] & 0xF0)) >> 4;
-		AccelCount[2] = ((rawDataAccel[5] << 8) | (rawDataAccel[4] & 0xF0)) >> 4;
-		temperature = -((rawDataAccel[6] * -0.5f) * (86.5f - -40.5f) / (float)(128.f) - 40.5f) - 20.f;
+		AccelCount[0] = (int16_t)((rawDataAccel[1] << 8) | (rawDataAccel[0] & 0xF0)) >> 4;
+		AccelCount[1] = (int16_t)((rawDataAccel[3] << 8) | (rawDataAccel[2] & 0xF0)) >> 4;
+		AccelCount[2] = (int16_t)((rawDataAccel[5] << 8) | (rawDataAccel[4] & 0xF0)) >> 4;
+		temperature = (float)(int8_t)rawDataAccel[6] * 0.5f + 23.f;	// ACCD_TEMP: 8-bit two's complement, 0.5 K/LSB, 0x00 = 23 degC
 	}
 
 	if (gyroReady) {
@@ -111,9 +111,9 @@ void BMX055::update()
 	if (magReady) {
 		readBytesI2C(wire, MagAddress, BMX055_MAG_X_LSB, 6, &rawDataMag[0]);
 		mag.timestamp = micros();
-		MagCount[0] = ((rawDataMag[1] << 8) | (rawDataMag[0] & 0xF8)) >> 3;
-		MagCount[1] = ((rawDataMag[3] << 8) | (rawDataMag[2] & 0xF8)) >> 3;
-		MagCount[2] = ((rawDataMag[5] << 8) | (rawDataMag[4] & 0xFE)) >> 1;
+		MagCount[0] = (int16_t)((rawDataMag[1] << 8) | (rawDataMag[0] & 0xF8)) >> 3;
+		MagCount[1] = (int16_t)((rawDataMag[3] << 8) | (rawDataMag[2] & 0xF8)) >> 3;
+		MagCount[2] = (int16_t)((rawDataMag[5] << 8) | (rawDataMag[4] & 0xFE)) >> 1;
 	}
 
 	float ax = AccelCount[0] * aRes - calibration.accelBias[0];
@@ -243,9 +243,9 @@ void BMX055::calibrateAccelGyro(calData* cal)
 		readBytesI2C(wire, AccelAddress, BMX055_ACCD_X_LSB, 6, &data[0]);       // Read the 7 raw accelerometer data registers into data array
 		readBytesI2C(wire, GyroAddress, BMX055_GYR_RATE_X_LSB, 6, &data[6]);   // Read the 6 raw gyroscope data registers into data array
 
-		accel_temp[0] = ((data[1] << 8) | (data[0] & 0xF0)) >> 4;  // Form signed 16-bit integer for each sample
-		accel_temp[1] = ((data[3] << 8) | (data[2] & 0xF0)) >> 4;
-		accel_temp[2] = ((data[5] << 8) | (data[4] & 0xF0)) >> 4;
+		accel_temp[0] = (int16_t)((data[1] << 8) | (data[0] & 0xF0)) >> 4;  // Form signed 16-bit integer for each sample
+		accel_temp[1] = (int16_t)((data[3] << 8) | (data[2] & 0xF0)) >> 4;
+		accel_temp[2] = (int16_t)((data[5] << 8) | (data[4] & 0xF0)) >> 4;
 
 		gyro_temp[0] = (data[7] << 8) | (data[6]);
 		gyro_temp[1] = (data[9] << 8) | (data[8]);
@@ -330,9 +330,9 @@ void BMX055::calibrateMag(calData* cal)
 
 		readBytesI2C(wire, MagAddress, BMX055_MAG_X_LSB, 6, &rawDataMag[0]);				// Read the 6 raw magnetometer data registers into data array
 
-		MagCount[0] = ((rawDataMag[1] << 8) | (rawDataMag[0] & 0xF8)) >> 3;		  // Turn the MSB and LSB into a signed 13-bit value
-		MagCount[1] = ((rawDataMag[3] << 8) | (rawDataMag[2] & 0xF8)) >> 3;
-		MagCount[2] = ((rawDataMag[5] << 8) | (rawDataMag[4] & 0xFE)) >> 1;	      // Turn the MSB and LSB into a signed 15-bit value
+		MagCount[0] = (int16_t)((rawDataMag[1] << 8) | (rawDataMag[0] & 0xF8)) >> 3;		  // Turn the MSB and LSB into a signed 13-bit value
+		MagCount[1] = (int16_t)((rawDataMag[3] << 8) | (rawDataMag[2] & 0xF8)) >> 3;
+		MagCount[2] = (int16_t)((rawDataMag[5] << 8) | (rawDataMag[4] & 0xFE)) >> 1;	      // Turn the MSB and LSB into a signed 15-bit value
 
 		magReading[0] = (float)(MagCount[0] * mResXY);
 		magReading[1] = (float)(MagCount[1] * mResXY);
