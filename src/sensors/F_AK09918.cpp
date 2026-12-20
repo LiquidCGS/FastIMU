@@ -54,12 +54,13 @@ void AK09918::update() {
 		mag.magY = applyGeo(gm[1], mArr);
 		mag.magZ = applyGeo(gm[2], mArr);
 	}
-	else
+	else if (currentMagODR == 0)	// single-shot mode (no setMagODR call): start the next measurement once the last one finished
 	{
 		if(!(readByteI2C(wire, AK09918_ADDRESS, AK09918_CNTL2) & 0x01)){
 			writeByteI2C(wire, AK09918_ADDRESS, AK09918_CNTL2, 0x01); // Set magnetometer to single measure mode.
 		}
 	}
+	// In continuous mode (set by setMagODR) the sensor measures on its own; leave its mode alone.
 	//    // Apply mag soft iron error compensation
 	//    mx = x * calibration.mag_softiron_matrix[0][0] + y * calibration.mag_softiron_matrix[0][1] + z * calibration.mag_softiron_matrix[0][2];
 	//    my = x * calibration.mag_softiron_matrix[1][0] + y * calibration.mag_softiron_matrix[1][1] + z * calibration.mag_softiron_matrix[1][2];
@@ -97,6 +98,14 @@ void AK09918::calibrateMag(calData* cal)
 	uint16_t ii = 0, sample_count = 0;
 	int32_t mag_bias[3] = { 0, 0, 0 }, mag_scale[3] = { 0, 0, 0 };
 	int16_t mag_max[3] = { -32767, -32767, -32767 }, mag_min[3] = { 32767, 32767, 32767 }, mag_temp[3] = { 0, 0, 0 };
+
+	// Calibration uses single measurements. Leaving continuous mode requires going through
+	// power-down first (and waiting >= 100 us); the continuous mode is restored at the end.
+	int continuousODR = currentMagODR;
+	if (continuousODR) {
+		writeByteI2C(wire, AK09918_ADDRESS, AK09918_CNTL2, AK09918_POWER_DOWN);
+		delay(1);
+	}
 
 	// shoot for ~fifteen seconds of mag data
 	sample_count = 1024;  // at 100 Hz ODR, new mag data is available every 10 ms
@@ -142,6 +151,10 @@ void AK09918::calibrateMag(calData* cal)
 	cal->magScale[0] = avg_rad / ((float)mag_scale[0]);
 	cal->magScale[1] = avg_rad / ((float)mag_scale[1]);
 	cal->magScale[2] = avg_rad / ((float)mag_scale[2]);
+
+	if (continuousODR) {
+		setMagODR(continuousODR);	// back to the continuous mode that was active (via power-down)
+	}
 }
 
 // AK09918 continuous mode ODR options: 10, 20, 50, 100 Hz

@@ -106,7 +106,7 @@ public:
 	}
 private:
 	int geometryIndex = 0;
-	int currentMagODR = 0;
+	int currentMagODR = 0;			//0 = single-shot mode (triggered from update()), else continuous mode in Hz
 	float temperature = 0.f;
 	MagData mag = { 0 };
 
