@@ -225,7 +225,7 @@ private:
 	int currentGyroODR  = 333;
 	int currentMagODR   = 100;
 	int currentAccelLPF = 41;
-	int currentGyroLPF  = 42;
+	int currentGyroLPF  = 41;
 
 	float temperature = 0.f;
 	AccelData accel = { 0 };

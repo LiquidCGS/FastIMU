@@ -360,20 +360,23 @@ int ICM20948::setAccelODR(int odr_hz) {
 static const int ICM20948_MAG_ODR_TABLE[] = {10, 20, 50, 100};
 static const uint8_t ICM20948_MAG_ODR_MODE[] = {0x02, 0x04, 0x06, 0x08};
 
-static const int ICM20948_GYRO_LPF_TABLE[] = {6, 12, 24, 51, 120, 152, 197};
-static const uint8_t ICM20948_GYRO_LPF_CFG[] = {6, 5, 4, 3, 2, 1, 0};
-static const int ICM20948_ACCEL_LPF_TABLE[] = {3, 6, 12, 24, 50, 111, 246};
-static const uint8_t ICM20948_ACCEL_LPF_CFG[] = {6, 5, 4, 3, 2, 1, 0};
+// DLPF settings with FCHOICE = 1 (datasheet tables 16 and 18). FCHOICE = 0 would bypass the DLPF but also run the
+// sensor at 9 kHz (gyro) / 4.5 kHz (accel) regardless of the sample rate dividers, so "disabled" uses DLPFCFG 7,
+// the widest setting that keeps setGyroODR / setAccelODR in effect.
+static const int ICM20948_GYRO_LPF_TABLE[] = {6, 12, 24, 51, 120, 152, 197, 361};
+static const uint8_t ICM20948_GYRO_LPF_CFG[] = {6, 5, 4, 3, 2, 1, 0, 7};
+static const int ICM20948_ACCEL_LPF_TABLE[] = {6, 12, 24, 50, 111, 246, 473};
+static const uint8_t ICM20948_ACCEL_LPF_CFG[] = {6, 5, 4, 3, 2, 1, 7};
 
 int ICM20948::setGyroLPF(int lpf_hz) {
 	if (lpf_hz == 0) {
 		selectBank(2);
-		rmwByteI2C(wire, IMUAddress, ICM20948_GYRO_CONFIG_1, 0x39, 0x00);
+		rmwByteI2C(wire, IMUAddress, ICM20948_GYRO_CONFIG_1, 0x39, (7 << 3) | 0x01);	// DLPFCFG 7 (361 Hz), FCHOICE = 1
 		selectBank(0);
 		currentGyroLPF = 0;
 		return 0;
 	}
-	int actual = nearestVal(ICM20948_GYRO_LPF_TABLE, 7, lpf_hz);
+	int actual = nearestVal(ICM20948_GYRO_LPF_TABLE, 8, lpf_hz);
 	int idx = 0;
 	while (ICM20948_GYRO_LPF_TABLE[idx] != actual) idx++;
 	selectBank(2);
@@ -386,7 +389,7 @@ int ICM20948::setGyroLPF(int lpf_hz) {
 int ICM20948::setAccelLPF(int lpf_hz) {
 	if (lpf_hz == 0) {
 		selectBank(2);
-		rmwByteI2C(wire, IMUAddress, ICM20948_ACCEL_CONFIG, 0x39, 0x00);
+		rmwByteI2C(wire, IMUAddress, ICM20948_ACCEL_CONFIG, 0x39, (7 << 3) | 0x01);	// DLPFCFG 7 (473 Hz), FCHOICE = 1
 		selectBank(0);
 		currentAccelLPF = 0;
 		return 0;

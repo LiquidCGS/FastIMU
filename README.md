@@ -99,7 +99,7 @@ creates a hybrid `MPU6050` and `QMC5883L` IMU object that behaves as a single IM
 
 * ```getMagODR``` Returns the current magnetometer ODR in Hz as last set by ```setMagODR```, or -1 if not supported.
 
-* ```setAccelLPF``` Takes in an integer target low-pass filter cutoff frequency in Hz and sets the accelerometer LPF to the nearest available value. Returns the actual cutoff frequency that was set, 0 if the filter was disabled, or -1 if the sensor does not support a configurable accelerometer LPF (e.g. MPU6050, BMI055/BMX055 accel). Passing 0 disables the filter or sets the widest available bandwidth on sensors where bypass is not possible.
+* ```setAccelLPF``` Takes in an integer target low-pass filter cutoff frequency in Hz and sets the accelerometer LPF to the nearest available value. Returns the actual cutoff frequency that was set, 0 if the filter was disabled, or -1 if the sensor does not support a configurable accelerometer LPF (e.g. MPU6050, BMI055/BMX055 accel). Passing 0 disables the filter, or sets the widest available bandwidth on sensors where bypass is not possible or would override the configured ODR.
 
 * ```setGyroLPF``` Same as ```setAccelLPF``` but for the gyroscope. On sensors where the available bandwidths are ODR-dependent (e.g. LSM6DS3/DSL, QMI8658, BMI160, BMI055/BMX055), the nearest available bandwidth at the current ODR is selected without changing the ODR.
 

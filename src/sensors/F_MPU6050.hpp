@@ -124,6 +124,7 @@ private:
 	int geometryIndex = 0;
 
 	int currentODR = 250;
+	int requestedODR = 250;		// last setGyroODR request, re-applied when the LPF changes the gyro output rate
 	int currentGyroLPF = 42;
 
 	float temperature = 0.f;

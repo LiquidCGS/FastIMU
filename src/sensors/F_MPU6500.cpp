@@ -275,19 +275,22 @@ int MPU6500::setAccelODR(int odr_hz) {
 	return setGyroODR(odr_hz);
 }
 
-static const int MPU6500_GYRO_LPF_TABLE[] = {5, 10, 20, 42, 98, 188, 250};
-static const uint8_t MPU6500_GYRO_LPF_CFG[] = {6, 5, 4, 3, 2, 1, 0};
+// Gyro DLPF with FCHOICE_B = 00: DLPF_CFG 1..6. DLPF_CFG 0 and 7 run the gyro at 8 kHz and the FCHOICE_B bypass at 32 kHz,
+// and all three ignore SMPLRT_DIV, so they would override the rate set with setGyroODR: they are left out.
+static const int MPU6500_GYRO_LPF_TABLE[] = {5, 10, 20, 41, 92, 184};
+static const uint8_t MPU6500_GYRO_LPF_CFG[] = {6, 5, 4, 3, 2, 1};
 
 static const int MPU6500_ACCEL_LPF_TABLE[] = {5, 10, 20, 41, 92, 184, 460};
 static const uint8_t MPU6500_ACCEL_LPF_CFG[] = {6, 5, 4, 3, 2, 1, 0};
 
 int MPU6500::setGyroLPF(int lpf_hz) {
-	if (lpf_hz == 0) {
-		rmwByteI2C(wire, IMUAddress, MPU6500_GYRO_CONFIG, 0x03, 0x01);
+	if (lpf_hz == 0) {	// widest setting that keeps SMPLRT_DIV in use
+		rmwByteI2C(wire, IMUAddress, MPU6500_GYRO_CONFIG, 0x03, 0x00);
+		rmwByteI2C(wire, IMUAddress, MPU6500_MPU_CONFIG, 0x07, 0x01);
 		currentGyroLPF = 0;
 		return 0;
 	}
-	int actual = nearestVal(MPU6500_GYRO_LPF_TABLE, 7, lpf_hz);
+	int actual = nearestVal(MPU6500_GYRO_LPF_TABLE, 6, lpf_hz);
 	int idx = 0;
 	while (MPU6500_GYRO_LPF_TABLE[idx] != actual) idx++;
 	rmwByteI2C(wire, IMUAddress, MPU6500_GYRO_CONFIG, 0x03, 0x00);

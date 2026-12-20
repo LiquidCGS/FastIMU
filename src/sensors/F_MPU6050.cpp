@@ -262,11 +262,15 @@ void MPU6050::calibrateAccelGyro(calData* cal)
 	cal->valid = true;
 }
 
+// Sample rate = gyro output rate / (1 + SMPLRT_DIV). The gyro output rate is 1 kHz with the DLPF on
+// and 8 kHz with DLPF_CFG = 0 (the 256 Hz / "disabled" setting), so the divider depends on the LPF.
 int MPU6050::setGyroODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
-	uint8_t div = (uint8_t)constrain(1000 / odr_hz - 1, 0, 255);
+	requestedODR = odr_hz;
+	int base = (currentGyroLPF == 0 || currentGyroLPF == 256) ? 8000 : 1000;
+	uint8_t div = (uint8_t)constrain(base / odr_hz - 1, 0, 255);
 	writeByteI2C(wire, IMUAddress, MPU6050_SMPLRT_DIV, div);
-	currentODR = 1000 / ((int)div + 1);
+	currentODR = base / ((int)div + 1);
 	return currentODR;
 }
 
@@ -281,6 +285,7 @@ int MPU6050::setGyroLPF(int lpf_hz) {
 	if (lpf_hz == 0) {
 		rmwByteI2C(wire, IMUAddress, MPU6050_MPU_CONFIG, 0x07, 0x00);
 		currentGyroLPF = 0;
+		setGyroODR(requestedODR);	// gyro output rate is now 8 kHz: recompute SMPLRT_DIV
 		return 0;
 	}
 	int actual = nearestVal(MPU6050_GYRO_LPF_TABLE, 7, lpf_hz);
@@ -288,5 +293,6 @@ int MPU6050::setGyroLPF(int lpf_hz) {
 	while (MPU6050_GYRO_LPF_TABLE[idx] != actual) idx++;
 	rmwByteI2C(wire, IMUAddress, MPU6050_MPU_CONFIG, 0x07, MPU6050_GYRO_LPF_CFG[idx]);
 	currentGyroLPF = actual;
+	setGyroODR(requestedODR);		// the gyro output rate (1 or 8 kHz) depends on DLPF_CFG
 	return actual;
 }
