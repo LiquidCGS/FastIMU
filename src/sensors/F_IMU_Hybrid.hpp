@@ -57,7 +57,8 @@ IMU_HYBRID<IMUType, MAGType>::~IMU_HYBRID() {
 
 template <typename IMUType, typename MAGType>
 int IMU_HYBRID<IMUType, MAGType>::init(calData cal, uint8_t address) {
-	int e = IMU->init(cal);
+	// address is the IMU's address; 0 keeps the IMU driver's own default. The magnetometer uses its default address.
+	int e = address ? IMU->init(cal, address) : IMU->init(cal);
 	if (e) return e;
 	e = MAG->init(cal);
 	if (e) return -2;
@@ -107,7 +108,10 @@ int IMU_HYBRID<IMUType, MAGType>::setAccelRange(int range) {
 
 template <typename IMUType, typename MAGType>
 int IMU_HYBRID<IMUType, MAGType>::setIMUGeometry(int index) {
-	return IMU->setIMUGeometry(index);
+	// Both chips sit on the same board, so the mounting rotation applies to both.
+	int e = IMU->setIMUGeometry(index);
+	if (e) return e;
+	return MAG->setIMUGeometry(index);
 }
 
 template <typename IMUType, typename MAGType>
