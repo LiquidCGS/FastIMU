@@ -82,7 +82,7 @@ public:
 	int setAccelLPF(int lpf_hz) override;
 	int setGyroLPF(int lpf_hz) override;
 	int getAccelLPF() override { return currentAccelLPF; }
-	int getGyroLPF() override { return currentGyroLPF; }
+	int getGyroLPF() override { return isTRC ? currentGyroLPF : -1; }
 
 	void calibrateAccelGyro(calData* cal) override;
 	virtual void calibrateMag(calData* cal) override {};
@@ -118,6 +118,7 @@ private:
 
 	float temperature = 0.f;
 	float tRes = 16.f;
+	bool isTRC = false;		// LSM6DS3TR-C (WHOAMI 0x6A): LSM6DSL-style filters instead of the LSM6DS3's
 	AccelData accel = { 0 };
 	GyroData gyro = { 0 };
 

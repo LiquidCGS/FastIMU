@@ -260,41 +260,61 @@ int LSM6DSL::setGyroODR(int odr_hz) {
 	return actual;
 }
 
-static const int LSM6DSL_ACCEL_LPF_TABLE[] = {50, 100, 200, 400};
-static const uint8_t LSM6DSL_ACCEL_LPF_CFG[] = {3, 2, 1, 0};
+// Accel digital filter, low-pass path (AN5040 Table 9). Bandwidth = ODR / divider:
+// LPF1 alone gives ODR/2 (LPF1_BW_SEL = 0, reset default) or ODR/4 (LPF1_BW_SEL = 1);
+// LPF2 (LPF2_XL_EN = 1) gives ODR/9, ODR/50, ODR/100 or ODR/400 through HPCF_XL[1:0].
+static const int LSM6DSL_ACCEL_LPF_DIV[] = {2, 4, 9, 50, 100, 400};
+static const uint8_t LSM6DSL_ACCEL_LPF_CTRL1[] = {0x00, 0x02, 0x00, 0x00, 0x00, 0x00};	// LPF1_BW_SEL (bit 1)
+static const uint8_t LSM6DSL_ACCEL_LPF_CTRL8[] = {0x00, 0x00, 0xC0, 0x80, 0xA0, 0xE0};	// LPF2_XL_EN (bit 7) | HPCF_XL (bits 6:5)
 
 int LSM6DSL::setAccelLPF(int lpf_hz) {
-	if (lpf_hz == 0) {
-		rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL1_XL, 0x03, 0x00);
-		rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL4_C, 0x80, 0x80);
-		currentAccelLPF = 0;
-		return 0;
+	int best = 0;	// ODR/2: the widest setting, used for "disabled"
+	if (lpf_hz != 0) {
+		int best_dist = abs(currentAccelODR / LSM6DSL_ACCEL_LPF_DIV[0] - lpf_hz);
+		for (int i = 1; i < 6; i++) {
+			int d = abs(currentAccelODR / LSM6DSL_ACCEL_LPF_DIV[i] - lpf_hz);
+			if (d < best_dist) { best_dist = d; best = i; }
+		}
 	}
-	int actual = nearestVal(LSM6DSL_ACCEL_LPF_TABLE, 4, lpf_hz);
-	int idx = 0;
-	while (LSM6DSL_ACCEL_LPF_TABLE[idx] != actual) idx++;
-	rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL4_C, 0x80, 0x00);
-	rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL1_XL, 0x03, LSM6DSL_ACCEL_LPF_CFG[idx]);
-	currentAccelLPF = actual;
-	return actual;
+	// CTRL1_XL: LPF1_BW_SEL, BW0_XL = 0 (analog anti-aliasing bandwidth follows the ODR)
+	rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL1_XL, 0x03, LSM6DSL_ACCEL_LPF_CTRL1[best]);
+	// CTRL8_XL: LPF2_XL_EN, HPCF_XL, INPUT_COMPOSITE = 0 (low latency), HP_SLOPE_XL_EN = 0 (low-pass path)
+	rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL8_XL, 0xEC, LSM6DSL_ACCEL_LPF_CTRL8[best]);
+	currentAccelLPF = lpf_hz ? currentAccelODR / LSM6DSL_ACCEL_LPF_DIV[best] : 0;
+	return currentAccelLPF;
 }
 
+// Overall gyro bandwidth in Hz (AN5040 Table 11), one row per entry of LSM6DSL_ODR_TABLE.
+// Column 0: LPF1 off (LPF1_SEL_G = 0, only the ODR-dependent LPF2); columns 1-4: LPF1 on with FTYPE = 00, 01, 10, 11.
+// Up to 208 Hz ODR, LPF2 sets the bandwidth whatever LPF1 does.
+static const int LSM6DSL_GYRO_LPF_BW[8][5] = {
+	{   4,   4,   4,   4,   4 },	// 12.5 Hz
+	{   8,   8,   8,   8,   8 },	// 26 Hz
+	{  17,  17,  17,  17,  17 },	// 52 Hz
+	{  33,  33,  33,  33,  33 },	// 104 Hz
+	{  67,  67,  67,  67,  67 },	// 208 Hz
+	{ 137, 138, 131, 121, 138 },	// 416 Hz
+	{ 312, 245, 195, 155, 293 },	// 833 Hz
+	{ 988, 315, 224, 168, 505 },	// 1666 Hz
+};
+
 int LSM6DSL::setGyroLPF(int lpf_hz) {
-	if (lpf_hz == 0) {
-		rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL6_C, 0x03, 0x01);
-		currentGyroLPF = 0;
-		return 0;
+	int row = 0;
+	while (row < 7 && LSM6DSL_ODR_TABLE[row] != currentGyroODR) row++;
+	int best = 0;	// LPF1 off, used for "disabled"; on ties the earlier column (fewer filters) wins
+	if (lpf_hz != 0) {
+		int best_dist = abs(LSM6DSL_GYRO_LPF_BW[row][0] - lpf_hz);
+		for (int i = 1; i < 5; i++) {
+			int d = abs(LSM6DSL_GYRO_LPF_BW[row][i] - lpf_hz);
+			if (d < best_dist) { best_dist = d; best = i; }
+		}
 	}
-	static const float factors[] = {0.317f, 0.480f, 0.350f, 0.221f};
-	int best_idx = 0;
-	int best_bw = (int)(factors[0] * currentGyroODR);
-	int best_dist = abs(best_bw - lpf_hz);
-	for (int i = 1; i < 4; i++) {
-		int bw = (int)(factors[i] * currentGyroODR);
-		int d = abs(bw - lpf_hz);
-		if (d < best_dist) { best_dist = d; best_bw = bw; best_idx = i; }
+	if (best == 0) {
+		rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL4_C, 0x02, 0x00);		// LPF1_SEL_G = 0
+	} else {
+		rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL6_C, 0x03, (uint8_t)(best - 1));	// FTYPE[1:0]
+		rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL4_C, 0x02, 0x02);		// LPF1_SEL_G = 1
 	}
-	rmwByteI2C(wire, IMUAddress, LSM6DSL_CTRL6_C, 0x03, (uint8_t)best_idx);
-	currentGyroLPF = best_bw;
-	return best_bw;
+	currentGyroLPF = lpf_hz ? LSM6DSL_GYRO_LPF_BW[row][best] : 0;
+	return currentGyroLPF;
 }

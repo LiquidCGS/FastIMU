@@ -294,50 +294,53 @@ int QMI8658::setGyroODR(int odr_hz) {
 	return actual;
 }
 
+// CTRL5: gLPF_MODE bits 6:5, gLPF_EN bit 4, aLPF_MODE bits 2:1, aLPF_EN bit 0.
+// LPF mode 00/01/10/11 = 2.62% / 3.59% / 5.32% / 14.0% of ODR (same for accel and gyro).
+static const float QMI8658_LPF_FACTORS[] = {0.0262f, 0.0359f, 0.0532f, 0.140f};
+
+static int QMI8658_nearestLPFMode(int odr_hz, int lpf_hz, int* bw_out) {
+	int best_idx = 0;
+	int best_bw = (int)(QMI8658_LPF_FACTORS[0] * odr_hz);
+	int best_dist = abs(best_bw - lpf_hz);
+	for (int i = 1; i < 4; i++) {
+		int bw = (int)(QMI8658_LPF_FACTORS[i] * odr_hz);
+		int d = abs(bw - lpf_hz);
+		if (d < best_dist) { best_dist = d; best_bw = bw; best_idx = i; }
+	}
+	*bw_out = best_bw;
+	return best_idx;
+}
+
 int QMI8658::setAccelLPF(int lpf_hz) {
 	uint8_t ctrl7 = readByteI2C(wire, IMUAddress, QMI8658_CTRL7);
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, 0x00);
 	if (lpf_hz == 0) {
-		rmwByteI2C(wire, IMUAddress, QMI8658_CTRL5, 0xD0, 0x00);
+		rmwByteI2C(wire, IMUAddress, QMI8658_CTRL5, 0x07, 0x00);
 		writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
 		currentAccelLPF = 0;
 		return 0;
 	}
-	static const float factors[] = {0.025f, 0.14f, 0.33f, 0.50f};
-	int best_idx = 0;
-	int best_bw = (int)(factors[0] * currentAccelODR);
-	int best_dist = abs(best_bw - lpf_hz);
-	for (int i = 1; i < 4; i++) {
-		int bw = (int)(factors[i] * currentAccelODR);
-		int d = abs(bw - lpf_hz);
-		if (d < best_dist) { best_dist = d; best_bw = bw; best_idx = i; }
-	}
-	rmwByteI2C(wire, IMUAddress, QMI8658_CTRL5, 0xD0, ((uint8_t)best_idx << 6) | 0x10);
+	int bw;
+	int mode = QMI8658_nearestLPFMode(currentAccelODR, lpf_hz, &bw);
+	rmwByteI2C(wire, IMUAddress, QMI8658_CTRL5, 0x07, ((uint8_t)mode << 1) | 0x01);
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
-	currentAccelLPF = best_bw;
-	return best_bw;
+	currentAccelLPF = bw;
+	return bw;
 }
 
 int QMI8658::setGyroLPF(int lpf_hz) {
 	uint8_t ctrl7 = readByteI2C(wire, IMUAddress, QMI8658_CTRL7);
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, 0x00);
 	if (lpf_hz == 0) {
-		rmwByteI2C(wire, IMUAddress, QMI8658_CTRL5, 0x0D, 0x00);
+		rmwByteI2C(wire, IMUAddress, QMI8658_CTRL5, 0x70, 0x00);
 		writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
 		currentGyroLPF = 0;
 		return 0;
 	}
-	static const float factors[] = {0.025f, 0.14f, 0.33f, 0.50f};
-	int best_idx = 0;
-	int best_bw = (int)(factors[0] * currentGyroODR);
-	int best_dist = abs(best_bw - lpf_hz);
-	for (int i = 1; i < 4; i++) {
-		int bw = (int)(factors[i] * currentGyroODR);
-		int d = abs(bw - lpf_hz);
-		if (d < best_dist) { best_dist = d; best_bw = bw; best_idx = i; }
-	}
-	rmwByteI2C(wire, IMUAddress, QMI8658_CTRL5, 0x0D, ((uint8_t)best_idx << 2) | 0x01);
+	int bw;
+	int mode = QMI8658_nearestLPFMode(currentGyroODR, lpf_hz, &bw);
+	rmwByteI2C(wire, IMUAddress, QMI8658_CTRL5, 0x70, ((uint8_t)mode << 5) | 0x10);
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
-	currentGyroLPF = best_bw;
-	return best_bw;
+	currentGyroLPF = bw;
+	return bw;
 }

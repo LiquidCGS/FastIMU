@@ -22,7 +22,8 @@ int LSM6DS3::init(calData cal, uint8_t address)
 			return -1;
 		}
 	}
-	tRes = (IMUWhoAmI == LSM6DS3TR_C_WHOAMI_DEFAULT_VALUE) ? 256.f : 16.f;
+	isTRC = (IMUWhoAmI == LSM6DS3TR_C_WHOAMI_DEFAULT_VALUE);
+	tRes = isTRC ? 256.f : 16.f;
 
 	// reset device
 	writeByteI2C(wire, IMUAddress, LSM6DS3_CTRL3_C, 0x01);   // Toggle softreset
@@ -263,41 +264,80 @@ int LSM6DS3::setGyroODR(int odr_hz) {
 	return actual;
 }
 
+// LSM6DS3 (WHOAMI 0x69): analog anti-aliasing filter BW_XL[1:0] in CTRL1_XL (00: 400, 01: 200, 10: 100, 11: 50 Hz).
+// BW_XL only applies with XL_BW_SCAL_ODR (CTRL4_C bit 7) = 1; with 0 the bandwidth follows the ODR instead.
 static const int LSM6DS3_ACCEL_LPF_TABLE[] = {50, 100, 200, 400};
 static const uint8_t LSM6DS3_ACCEL_LPF_CFG[] = {3, 2, 1, 0};
 
+// LSM6DS3TR-C (WHOAMI 0x6A) has the LSM6DSL filter chain instead (see F_LSM6DSL.cpp).
+// Accel digital filter, low-pass path (AN5130 Table 9). Bandwidth = ODR / divider:
+// LPF1 alone gives ODR/2 (LPF1_BW_SEL = 0, reset default) or ODR/4 (LPF1_BW_SEL = 1);
+// LPF2 (LPF2_XL_EN = 1) gives ODR/9, ODR/50, ODR/100 or ODR/400 through HPCF_XL[1:0].
+static const int LSM6DS3TRC_ACCEL_LPF_DIV[] = {2, 4, 9, 50, 100, 400};
+static const uint8_t LSM6DS3TRC_ACCEL_LPF_CTRL1[] = {0x00, 0x02, 0x00, 0x00, 0x00, 0x00};	// LPF1_BW_SEL (bit 1)
+static const uint8_t LSM6DS3TRC_ACCEL_LPF_CTRL8[] = {0x00, 0x00, 0xC0, 0x80, 0xA0, 0xE0};	// LPF2_XL_EN (bit 7) | HPCF_XL (bits 6:5)
+
 int LSM6DS3::setAccelLPF(int lpf_hz) {
-	if (lpf_hz == 0) {
-		rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL1_XL, 0x03, 0x00);
-		rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL4_C, 0x80, 0x80);
-		currentAccelLPF = 0;
-		return 0;
+	if (!isTRC) {
+		int idx = 3;	// 400 Hz: the widest setting, used for "disabled"
+		if (lpf_hz != 0) {
+			int actual = nearestVal(LSM6DS3_ACCEL_LPF_TABLE, 4, lpf_hz);
+			idx = 0;
+			while (LSM6DS3_ACCEL_LPF_TABLE[idx] != actual) idx++;
+		}
+		rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL1_XL, 0x03, LSM6DS3_ACCEL_LPF_CFG[idx]);
+		rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL4_C, 0x80, 0x80);	// XL_BW_SCAL_ODR = 1: use BW_XL
+		currentAccelLPF = lpf_hz ? LSM6DS3_ACCEL_LPF_TABLE[idx] : 0;
+		return currentAccelLPF;
 	}
-	int actual = nearestVal(LSM6DS3_ACCEL_LPF_TABLE, 4, lpf_hz);
-	int idx = 0;
-	while (LSM6DS3_ACCEL_LPF_TABLE[idx] != actual) idx++;
-	rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL4_C, 0x80, 0x00);
-	rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL1_XL, 0x03, LSM6DS3_ACCEL_LPF_CFG[idx]);
-	currentAccelLPF = actual;
-	return actual;
+	int best = 0;	// ODR/2: the widest setting, used for "disabled"
+	if (lpf_hz != 0) {
+		int best_dist = abs(currentAccelODR / LSM6DS3TRC_ACCEL_LPF_DIV[0] - lpf_hz);
+		for (int i = 1; i < 6; i++) {
+			int d = abs(currentAccelODR / LSM6DS3TRC_ACCEL_LPF_DIV[i] - lpf_hz);
+			if (d < best_dist) { best_dist = d; best = i; }
+		}
+	}
+	// CTRL1_XL: LPF1_BW_SEL, BW0_XL = 0 (analog anti-aliasing bandwidth follows the ODR)
+	rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL1_XL, 0x03, LSM6DS3TRC_ACCEL_LPF_CTRL1[best]);
+	// CTRL8_XL: LPF2_XL_EN, HPCF_XL, INPUT_COMPOSITE = 0 (low latency), HP_SLOPE_XL_EN = 0 (low-pass path)
+	rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL8_XL, 0xEC, LSM6DS3TRC_ACCEL_LPF_CTRL8[best]);
+	currentAccelLPF = lpf_hz ? currentAccelODR / LSM6DS3TRC_ACCEL_LPF_DIV[best] : 0;
+	return currentAccelLPF;
 }
 
+// LSM6DS3TR-C overall gyro bandwidth in Hz (AN5130 Table 11), one row per entry of LSM6DS3_ODR_TABLE.
+// Column 0: LPF1 off (LPF1_SEL_G = 0, only the ODR-dependent LPF2); columns 1-4: LPF1 on with FTYPE = 00, 01, 10, 11.
+// Up to 208 Hz ODR, LPF2 sets the bandwidth whatever LPF1 does.
+static const int LSM6DS3TRC_GYRO_LPF_BW[8][5] = {
+	{   4,   4,   4,   4,   4 },	// 12.5 Hz
+	{   8,   8,   8,   8,   8 },	// 26 Hz
+	{  17,  17,  17,  17,  17 },	// 52 Hz
+	{  33,  33,  33,  33,  33 },	// 104 Hz
+	{  67,  67,  67,  67,  67 },	// 208 Hz
+	{ 137, 138, 131, 121, 138 },	// 416 Hz
+	{ 312, 245, 195, 155, 293 },	// 833 Hz
+	{ 988, 315, 224, 168, 505 },	// 1666 Hz
+};
+
 int LSM6DS3::setGyroLPF(int lpf_hz) {
-	if (lpf_hz == 0) {
-		rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL6_C, 0x03, 0x01);
-		currentGyroLPF = 0;
-		return 0;
+	if (!isTRC) return -1;	// the original LSM6DS3 has no configurable gyro LPF (CTRL4_C bit 1 and CTRL6_C[3:0] must stay 0)
+	int row = 0;
+	while (row < 7 && LSM6DS3_ODR_TABLE[row] != currentGyroODR) row++;
+	int best = 0;	// LPF1 off, used for "disabled"; on ties the earlier column (fewer filters) wins
+	if (lpf_hz != 0) {
+		int best_dist = abs(LSM6DS3TRC_GYRO_LPF_BW[row][0] - lpf_hz);
+		for (int i = 1; i < 5; i++) {
+			int d = abs(LSM6DS3TRC_GYRO_LPF_BW[row][i] - lpf_hz);
+			if (d < best_dist) { best_dist = d; best = i; }
+		}
 	}
-	static const float factors[] = {0.317f, 0.480f, 0.350f, 0.221f};
-	int best_idx = 0;
-	int best_bw = (int)(factors[0] * currentGyroODR);
-	int best_dist = abs(best_bw - lpf_hz);
-	for (int i = 1; i < 4; i++) {
-		int bw = (int)(factors[i] * currentGyroODR);
-		int d = abs(bw - lpf_hz);
-		if (d < best_dist) { best_dist = d; best_bw = bw; best_idx = i; }
+	if (best == 0) {
+		rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL4_C, 0x02, 0x00);		// LPF1_SEL_G = 0
+	} else {
+		rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL6_C, 0x03, (uint8_t)(best - 1));	// FTYPE[1:0]
+		rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL4_C, 0x02, 0x02);		// LPF1_SEL_G = 1
 	}
-	rmwByteI2C(wire, IMUAddress, LSM6DS3_CTRL6_C, 0x03, (uint8_t)best_idx);
-	currentGyroLPF = best_bw;
-	return best_bw;
+	currentGyroLPF = lpf_hz ? LSM6DS3TRC_GYRO_LPF_BW[row][best] : 0;
+	return currentGyroLPF;
 }
