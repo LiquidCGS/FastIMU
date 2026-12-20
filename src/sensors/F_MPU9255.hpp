@@ -159,6 +159,7 @@ public:
 	int setAccelRange(int range) override;
 	int setIMUGeometry(int index) override
 	{
+		if (index < 0 || index > 7) return -1;
 		mag.setIMUGeometry(index);
 		geometryIndex = index;
 		return 0;

@@ -107,6 +107,7 @@ public:
 	int setGyroRange(int range) override;
 	int setAccelRange(int range) override;
 	int setIMUGeometry(int index) override {
+		if (index < 0 || index > 7) return -1;
 		geometryIndex = index;
 		return 0;
 	};

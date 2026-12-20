@@ -153,7 +153,7 @@ int MPU6886::setGyroRange(int range) {
 
 void MPU6886::calibrateAccelGyro(calData* cal) 
 {
-	uint8_t data[12]; // data array to hold accelerometer and gyro x, y, z, data
+	uint8_t data[14]; // data array to hold accelerometer, temperature and gyro x, y, z, data
 	uint16_t ii, packet_count, fifo_count;
 	int32_t gyro_bias[3] = { 0, 0, 0 }, accel_bias[3] = { 0, 0, 0 };
 
@@ -188,24 +188,27 @@ void MPU6886::calibrateAccelGyro(calData* cal)
 	// Configure FIFO to capture accelerometer and gyro data for bias calculation
 	writeByteI2C(wire, IMUAddress, MPU6886_USER_CTRL, 0x40);   // Enable FIFO
 	writeByteI2C(wire, IMUAddress, MPU6886_FIFO_EN, 0x18);     // Enable gyro and accelerometer sensors for FIFO  (max size 1024 bytes in MPU-6886)
-	delay(40); // accumulate 40 samples in 40 milliseconds = 480 bytes
+	delay(40); // accumulate 40 samples in 40 milliseconds = 560 bytes
 
 	// At end of sample accumulation, turn off FIFO sensor read
 	writeByteI2C(wire, IMUAddress, MPU6886_FIFO_EN, 0x00);        // Disable gyro and accelerometer sensors for FIFO
 	readBytesI2C(wire, IMUAddress, MPU6886_FIFO_COUNTH, 2, &data[0]); // read FIFO sample count
 	fifo_count = ((uint16_t)data[0] << 8) | data[1];
-	packet_count = fifo_count / 12;// How many sets of full gyro and accelerometer data for averaging
+	// The MPU-6886 always writes TEMP_OUT alongside accel/gyro, so each FIFO packet is
+	// accel(6) + temp(2) + gyro(6) = 14 bytes.
+	packet_count = fifo_count / 14;// How many sets of full gyro and accelerometer data for averaging
 
 	for (ii = 0; ii < packet_count; ii++)
 	{
 		int16_t accel_temp[3] = { 0, 0, 0 }, gyro_temp[3] = { 0, 0, 0 };
-		readBytesI2C(wire, IMUAddress, MPU6886_FIFO_R_W, 12, &data[0]); // read data for averaging
+		readBytesI2C(wire, IMUAddress, MPU6886_FIFO_R_W, 14, &data[0]); // read data for averaging
 		accel_temp[0] = (int16_t)(((int16_t)data[0] << 8) | data[1]);  // Form signed 16-bit integer for each sample in FIFO
 		accel_temp[1] = (int16_t)(((int16_t)data[2] << 8) | data[3]);
 		accel_temp[2] = (int16_t)(((int16_t)data[4] << 8) | data[5]);
-		gyro_temp[0] = (int16_t)(((int16_t)data[6] << 8) | data[7]);
-		gyro_temp[1] = (int16_t)(((int16_t)data[8] << 8) | data[9]);
-		gyro_temp[2] = (int16_t)(((int16_t)data[10] << 8) | data[11]);
+		// data[6], data[7] = TEMP_OUT, skipped
+		gyro_temp[0] = (int16_t)(((int16_t)data[8] << 8) | data[9]);
+		gyro_temp[1] = (int16_t)(((int16_t)data[10] << 8) | data[11]);
+		gyro_temp[2] = (int16_t)(((int16_t)data[12] << 8) | data[13]);
 
 		accel_bias[0] += (int32_t)accel_temp[0]; // Sum individual signed 16-bit biases to get accumulated signed 32-bit biases
 		accel_bias[1] += (int32_t)accel_temp[1];

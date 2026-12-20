@@ -86,7 +86,7 @@ public:
 
 	int setGyroRange(int range) override;
 	int setAccelRange(int range) override;
-	int setIMUGeometry(int index) override { geometryIndex = index; return 0; };
+	int setIMUGeometry(int index) override { if (index < 0 || index > 7) return -1; geometryIndex = index; return 0; };
 
 	int setAccelODR(int odr_hz) override;
 	int setGyroODR(int odr_hz) override;
