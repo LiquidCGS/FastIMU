@@ -77,7 +77,7 @@ public:
 		return "AsahiKASEI";
 	}
 private:
-	float mRes = 10. * 1229. / 8196.0;		//mres value for full range (1229uT) readings
+	float mRes = 0.3f;						//0.3 uT/LSB, 13-bit output (datasheet typ.)
 
 	int geometryIndex = 0;
 	float temperature = 0.f;

@@ -5,6 +5,7 @@
 
 #include "../IMUBase.hpp"
 #include "../IMUUtils.hpp"
+#include "F_BMM150.hpp"		// the BMX055 magnetometer is a BMM150 die
 /*
 
 	BMX055 REGISTERS
@@ -64,7 +65,7 @@
 
 class BMX055 : public IMUBase {
 public:
-	explicit BMX055(TwoWire& wire = Wire) : wire(wire) {};
+	explicit BMX055(TwoWire& wire = Wire) : mag(wire), wire(wire) {};
 
 	// Inherited via IMUBase
 	int init(calData cal, uint8_t address = BMX055_DEFAULT_ADDRESS) override;
@@ -78,7 +79,13 @@ public:
 
 	int setGyroRange(int range) override;
 	int setAccelRange(int range) override;
-	int setIMUGeometry(int index) override { if (index < 0 || index > 7) return -1; geometryIndex = index; return 0; };
+	int setIMUGeometry(int index) override
+	{
+		if (index < 0 || index > 7) return -1;
+		mag.setIMUGeometry(index);
+		geometryIndex = index;
+		return 0;
+	};
 
 	int setAccelODR(int odr_hz) override;
 	int setGyroODR(int odr_hz) override;
@@ -88,8 +95,8 @@ public:
 	int setGyroLPF(int lpf_hz) override;
 	int getGyroLPF() override { return currentGyroLPF; }
 
-	int setMagODR(int odr_hz) override;
-	int getMagODR() override { return currentMagODR; }
+	int setMagODR(int odr_hz) override { return mag.setMagODR(odr_hz); }
+	int getMagODR() override { return mag.getMagODR(); }
 
 	void calibrateAccelGyro(calData* cal) override;
 	void calibrateMag(calData* cal) override;
@@ -117,26 +124,23 @@ public:
 private:
 	float aRes = 16.f / 2048.f;				//ares value for full range (16g) readings (12 bit)
 	float gRes = 2000.f / 32768.f;			//gres value for full range (+-2000dps) readings
-	float mResXY = 1300.f / 4096.f;			//mres value for full range (+-1300uT) 13 bit readings
-	float mResZ = 2500.f / 16384.f;			//mres value for full range (+-2500uT) 15 bit readings
 	int geometryIndex = 0;
 
 	int currentAccelODR = 125;
 	int currentGyroODR = 400;
-	int currentMagODR = 30;
 	int currentGyroLPF = 47;
 
 	float temperature = 0.f;
 	AccelData accel = { 0 };
 	GyroData gyro = { 0 };
-	MagData mag = { 0 };
 	int16_t prevRawGyro[3] = { 0 };		//last raw gyro sample, used to detect new gyro data
+
+	BMM150 mag;							//magnetometer die, handled by the BMM150 driver (trim compensation, uT output)
 
 	calData calibration;
 
 	uint8_t AccelAddress;
 	uint8_t GyroAddress;
-	uint8_t MagAddress;
 
 	TwoWire& wire;
 };

@@ -197,7 +197,7 @@ public:
 	void calibrateMag(calData* cal) override;
 
 	bool hasMagnetometer() override {
-		return (readByteI2C(wire, AK8963_ADDRESS, AK8963_WHO_AM_I) == AK8963_WHOAMI_DEFAULT_VALUE);
+		return magPresent;	// detected once in init()
 	}
 	bool hasTemperature() override {
 		return false;
@@ -218,7 +218,7 @@ public:
 private:
 	float aRes = 16.0 / 32768.0;			//ares value for full range (16g) readings
 	float gRes = 2000.0 / 32768.0;			//gres value for full range (2000dps) readings
-	float mRes = 10. * 4912. / 32760.0;		//mres value for full range (4912uT) readings
+	float mRes = 4912.f / 32760.f;			//0.15 uT/LSB in 16-bit mode (full range 4912 uT)
 	int geometryIndex = 0;
 
 	int currentAccelODR = 333;  // SMPLRT_DIV=2 → 1000/3
@@ -238,6 +238,7 @@ private:
 	TwoWire& wire;
 
 	float factoryMagCal[3] = { 0 };
+	bool magPresent = false;			//AK8963 answered WHO_AM_I during init()
 
 	bool dataAvailable(){ return (readByteI2C(wire, IMUAddress, IMU_Generic_INT_STATUS) & 0x01);}
 };

@@ -48,7 +48,9 @@ int IMU_Generic::init(calData cal, uint8_t address)
 	writeByteI2C(wire, IMUAddress, IMU_Generic_INT_ENABLE, 0x01);    // Enable data ready (bit 0) interrupt
 	delay(100);
 
-	if (hasMagnetometer()) {
+	// Detect the AK8963 once (bypass is enabled above); update() and the mag functions skip it when absent.
+	magPresent = (readByteI2C(wire, AK8963_ADDRESS, AK8963_WHO_AM_I) == AK8963_WHOAMI_DEFAULT_VALUE);
+	if (magPresent) {
 		initMagnetometer();
 	}
 	return 0;
@@ -103,7 +105,7 @@ void IMU_Generic::update() {
 	az = (float)IMUCount[2] * aRes - calibration.accelBias[2];
 
 	// Calculate the temperature value into actual deg c
-	temperature = (((float)IMUCount[3] - 21.0f) / 333.87f) + 21.0f;
+	temperature = ((float)IMUCount[3] / 333.87f) + 21.0f;	// 333.87 LSB/degC, 0 LSB at 21 degC
 
 	// Calculate the gyro value into actual degrees per second
 	gx = (float)IMUCount[4] * gRes - calibration.gyroBias[0];
@@ -112,7 +114,7 @@ void IMU_Generic::update() {
 
 	const int8_t* gm = GEO_MAP[geometryIndex];
 	//update mag
-	if (readByteI2C(wire, AK8963_ADDRESS, AK8963_ST1) & 0x01) {				 // wait for magnetometer data ready bit to be set
+	if (magPresent && (readByteI2C(wire, AK8963_ADDRESS, AK8963_ST1) & 0x01)) {	 // mag present and data ready bit set
 		int16_t magCount[3] = { 0, 0, 0 };                           // Stores the 16-bit signed magnetometer sensor output
 		uint8_t rawData[7];                                          // x/y/z gyro register data, ST2 register stored here, must read ST2 at end of data acquisition
 		readBytesI2C(wire, AK8963_ADDRESS, AK8963_XOUT_L, 7, &rawData[0]);    // Read the six raw data and ST2 registers sequentially into data array
@@ -390,6 +392,7 @@ int IMU_Generic::setMagODR(int odr_hz) {
 
 void IMU_Generic::calibrateMag(calData* cal)
 {
+	if (!magPresent) return;
 	uint16_t ii = 0, sample_count = 0;
 	int32_t mag_bias[3] = { 0, 0, 0 }, mag_scale[3] = { 0, 0, 0 };
 	int16_t mag_max[3] = { -32767, -32767, -32767 }, mag_min[3] = { 32767, 32767, 32767 }, mag_temp[3] = { 0, 0, 0 };
@@ -422,7 +425,7 @@ void IMU_Generic::calibrateMag(calData* cal)
 	mag_bias[1] = (mag_max[1] + mag_min[1]) / 2; // get average y mag bias in counts
 	mag_bias[2] = (mag_max[2] + mag_min[2]) / 2; // get average z mag bias in counts
 
-	cal->magBias[0] = (float)mag_bias[0] * mRes * factoryMagCal[0]; // save mag biases in G for main program
+	cal->magBias[0] = (float)mag_bias[0] * mRes * factoryMagCal[0]; // save mag biases in uT for main program
 	cal->magBias[1] = (float)mag_bias[1] * mRes * factoryMagCal[1];
 	cal->magBias[2] = (float)mag_bias[2] * mRes * factoryMagCal[2];
 

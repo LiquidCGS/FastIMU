@@ -22,7 +22,7 @@ int HMC5883L::init(calData cal, uint8_t address)
 	// setup sensor. 75hz odr, normal mode, 8 samples
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGA, 0x78);
 	delay(1);
-	// +- 8100uT
+	// gain GN=111: +-8.1 Ga (+-810 uT), 230 LSB/Gauss
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGB, 0xE0);
 	delay(1);
 	// cont mode.
@@ -33,12 +33,8 @@ int HMC5883L::init(calData cal, uint8_t address)
 
 void HMC5883L::update()
 {
-	if (!(readByteI2C(wire, IMUAddress, HMC5883L_STATUS) & 0x01) || (readByteI2C(wire, IMUAddress, HMC5883L_STATUS) & 0x02)) {
-		mag.magX = 0.f;
-		mag.magY = 0.f;
-		mag.magZ = 0.f;
-		return;
-	}
+	uint8_t status = readByteI2C(wire, IMUAddress, HMC5883L_STATUS);
+	if (!(status & 0x01) || (status & 0x02)) return;	// no new data (RDY clear) or output registers locked: keep the last sample
 	uint8_t rawData[6] = { 0 };
 	int16_t magCount[3] = { 0, 0, 0 };
 	readBytesI2C(wire, IMUAddress, HMC5883L_X_MSB, 6, &rawData[0]);
@@ -54,7 +50,7 @@ void HMC5883L::update()
 	float mx, my, mz;
 	mx = ((float)(magCount[0] * mRes - calibration.magBias[0]) * calibration.magScale[0]);
 	mz = ((float)(magCount[1] * mRes - calibration.magBias[2]) * calibration.magScale[2]);  // get actual magnetometer value, this depends on scale being set
-	my = ((float)(magCount[2] * mRes - calibration.magBias[1]) * calibration.magScale[1]);  //mul by 100 to convert from G to µT
+	my = ((float)(magCount[2] * mRes - calibration.magBias[1]) * calibration.magScale[1]);
 	
 	float mArr[3] = {mx, my, mz};
 	const int8_t* gm = GEO_MAP[geometryIndex];
@@ -73,7 +69,7 @@ void HMC5883L::calibrateMag(calData* cal)
 	// setup sensor. 75hz odr, normal mode, 8 samples
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGA, 0x78);
 	delay(1);
-	// +- 8100uT
+	// gain GN=111: +-8.1 Ga (+-810 uT), 230 LSB/Gauss
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGB, 0xE0);
 	delay(1);
 	// cont mode.
@@ -110,7 +106,7 @@ void HMC5883L::calibrateMag(calData* cal)
 	mag_bias[2] = (mag_max[2] + mag_min[2]) / 2; // get average z mag bias in counts
 		
 	
-	cal->magBias[0] = (float)mag_bias[0] * mRes; // save mag biases in G for main program
+	cal->magBias[0] = (float)mag_bias[0] * mRes; // save mag biases in uT for main program
 	cal->magBias[1] = (float)mag_bias[1] * mRes;
 	cal->magBias[2] = (float)mag_bias[2] * mRes;
 
@@ -118,16 +114,6 @@ void HMC5883L::calibrateMag(calData* cal)
 	mag_scale[0] = (mag_max[0] - mag_min[0]) / 2; // get average x axis max chord length in counts
 	mag_scale[1] = (mag_max[1] - mag_min[1]) / 2; // get average y axis max chord length in counts
 	mag_scale[2] = (mag_max[2] - mag_min[2]) / 2; // get average z axis max chord length in counts
-
-	Serial.print("MagBias Max: ");
-	Serial.print(mag_max[0]);
-	Serial.print(" MagBias min: ");
-	Serial.print(mag_min[0]);
-	Serial.print(" MagBias: ");
-	Serial.print(mag_bias[0]);
-	Serial.print(" MagBias scaled: ");
-	Serial.println((float)mag_bias[0] * mRes);
-	
 
 	float avg_rad = mag_scale[0] + mag_scale[1] + mag_scale[2];
 	avg_rad /= 3.0;

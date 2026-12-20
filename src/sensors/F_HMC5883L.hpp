@@ -72,7 +72,7 @@ public:
 	}
 
 private:
-	float mRes = 10. * 819.2f / 2048.f;				//mRes value for full range (+-819.2uT scaled * 10) readings (12 bit)
+	float mRes = 100.f / 230.f;				//uT/LSB at gain GN=111: 230 LSB/Gauss (+-8.1 Ga range)
 	int geometryIndex = 0;
 	int currentMagODR = 75;
 	MagData mag = { 0 };

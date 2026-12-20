@@ -147,9 +147,10 @@ void loop() {
 
   if (IMU.hasMagnetometer()) {
     IMU.getMag(&IMUMag);
-    HMDRawData.MagX = (short)(IMUMag.magX * 5);
-    HMDRawData.MagY = (short)(IMUMag.magY * 5);
-    HMDRawData.MagZ = (short)(IMUMag.magZ * 5);
+    // Mag data is in uT;
+    HMDRawData.MagX = (short)(IMUMag.magX * 50);
+    HMDRawData.MagY = (short)(IMUMag.magY * 50);
+    HMDRawData.MagZ = (short)(IMUMag.magZ * 50);
   }
   else {
     IMUMag.magX = 0;

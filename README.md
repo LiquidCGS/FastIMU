@@ -60,7 +60,7 @@ creates a hybrid `MPU6050` and `QMC5883L` IMU object that behaves as a single IM
 
 * ```GyroData``` Contains all three axis of Gyroscope data, these are named ```gyroX```, ```gyroY``` and ```gyroZ```. Also contains a ```timestamp``` field updated independently of ```AccelData```.
 
-* ```MagData``` Contains all three axis of Magnetometer data, these are named ```magX```, ```magY``` and ```magZ```. Also contains a ```timestamp``` field updated only when the magnetometer has new data.
+* ```MagData``` Contains all three axis of Magnetometer data in µT (microtesla) for every supported magnetometer, these are named ```magX```, ```magY``` and ```magZ```. Also contains a ```timestamp``` field updated only when the magnetometer has new data.
 
 * ```Quaternion``` Contains Quaternion data, the components are named ```qW```, ```qX```, ```qY``` and ```qZ```. Also contains a ```timestamp``` field.
 

@@ -110,7 +110,7 @@ private:
 	float temperature = 0.f;
 	MagData mag = { 0 };
 
-	float mRes = 10. * 4912. / 32760.0;		//mres value for full range (4912uT) readings
+	float mRes = 4912.f / 32760.f;			//0.15 uT/LSB in 16-bit mode (full range 4912 uT)
 
 	calData calibration;
 	uint8_t IMUAddress;

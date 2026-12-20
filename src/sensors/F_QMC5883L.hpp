@@ -72,7 +72,7 @@ public:
 	}
 
 private:
-	float mRes = 10. * 819.2f / 32768.f;				//mRes value for full range (+-819.2 uT scaled * 10) readings (16 bit)
+	float mRes = 100.f / 3000.f;				//uT/LSB at +-8 G range: 3000 LSB/G
 	float tRes = 1.f / 100.f;
 	float temperature = 0.f;
 	int geometryIndex = 0;

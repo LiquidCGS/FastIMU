@@ -3,16 +3,17 @@
 int BMX055::init(calData cal, uint8_t address)
 {
 	//initialize address variable and calibration data.
+	uint8_t magAddress;
 
 	if (address == 0x18 || address == 0x68 || address == 0x10) {
 		AccelAddress = 0x18;
 		GyroAddress = 0x68;
-		MagAddress = 0x10;
+		magAddress = 0x10;
 	}
 	else if (address == 0x19 || address == 0x69 || address == 0x13) {
 		AccelAddress = 0x19;
 		GyroAddress = 0x69;
-		MagAddress = 0x13;
+		magAddress = 0x13;
 	}
 	else {
 		return -1;
@@ -36,14 +37,10 @@ int BMX055::init(calData cal, uint8_t address)
 	if (!(readByteI2C(wire, GyroAddress, BMX055_GYR_CHIP_ID) == BMX055_GYRO_ID)) {
 		return -3;
 	}
-	if (!(readByteI2C(wire, MagAddress, BMX055_MAG_CHIP_ID) == BMX055_MAG_ID)) {
-		return -4;
-	}
 
 	// Reset sensor.
 	writeByteI2C(wire, AccelAddress, BMX055_BGW_SOFTRESET, 0xB6);
 	writeByteI2C(wire, GyroAddress, BMX055_GYR_BGW_SOFTRESET, 0xB6);
-	writeByteI2C(wire, MagAddress, BMX055_MAG_PWR_CTRL_SR, 0x83);
 	delay(100);
 
 	// Set accelerometer range and ODR
@@ -61,18 +58,16 @@ int BMX055::init(calData cal, uint8_t address)
 	// Enter normal mode
 	writeByteI2C(wire, GyroAddress, BMX055_GYR_LPM1, 0x00);
 
-	// Enable all magnetometer axis
-	writeByteI2C(wire, MagAddress, BMX055_MAG_INT_REG_1, 0x38);
+	// Magnetometer: powered up from suspend (where its chip ID reads 0x00), checked, reset,
+	// trim-loaded and started in normal mode at 30 Hz by the BMM150 driver.
+	if (mag.init(cal, magAddress)) {
+		return -4;
+	}
 
-	// Set magnetometer repetitions for X and Y axis to 29
-	writeByteI2C(wire, MagAddress, BMX055_MAG_REP_CTRL_XY, 0x0E);
-
-	// Set magnetometer repetitions for Z axis to 53
-	writeByteI2C(wire, MagAddress, BMX055_MAG_REP_CTRL_Z, 0x32);
-
-	// Set magnetometer output data rate to 30hz and enter normal mode
-	setMagODR(30);
-	rmwByteI2C(wire, MagAddress, BMX055_MAG_OM_ODR_SELF, 0x06, 0x00);	// Opmode bits[2:1] = 00: normal mode (reset value 11 = sleep)
+	// Override BMM150's regular preset (9/15) with more repetitions for lower noise:
+	// XY = 1 + 2*0x0E = 29, Z = 1 + 0x32 = 51. Max ODR with these is ~32 Hz, so 30 Hz still fits.
+	writeByteI2C(wire, magAddress, BMX055_MAG_REP_CTRL_XY, 0x0E);
+	writeByteI2C(wire, magAddress, BMX055_MAG_REP_CTRL_Z, 0x32);
 
 	delay (100);
 	return 0;
@@ -87,7 +82,6 @@ void BMX055::update()
 	// until that MSB is read, which would tear the next sample.
 	readBytesI2C(wire, AccelAddress, BMX055_ACCD_X_LSB, 7, &rawDataAccel[0]);
 	readBytesI2C(wire, GyroAddress, BMX055_GYR_RATE_X_LSB, 6, &rawDataGyro[0]);
-	bool magReady = readByteI2C(wire, MagAddress, BMX055_MAG_RHALL_LSB_DRDY) & 0x01;
 	uint32_t now = micros();
 
 	const int8_t* gm = GEO_MAP[geometryIndex];
@@ -133,24 +127,7 @@ void BMX055::update()
 		gyro.gyroZ = applyGeo(gm[2], gArr);
 	}
 
-	if (magReady) {
-		uint8_t rawDataMag[6];
-		readBytesI2C(wire, MagAddress, BMX055_MAG_X_LSB, 6, &rawDataMag[0]);
-		mag.timestamp = now;
-		int16_t MagCount[3];
-		MagCount[0] = (int16_t)((rawDataMag[1] << 8) | (rawDataMag[0] & 0xF8)) >> 3;
-		MagCount[1] = (int16_t)((rawDataMag[3] << 8) | (rawDataMag[2] & 0xF8)) >> 3;
-		MagCount[2] = (int16_t)((rawDataMag[5] << 8) | (rawDataMag[4] & 0xFE)) >> 1;
-
-		float mArr[3] = {
-			(MagCount[0] * mResXY - calibration.magBias[0]) * calibration.magScale[0],
-			(MagCount[1] * mResXY - calibration.magBias[1]) * calibration.magScale[1],
-			(MagCount[2] * mResZ  - calibration.magBias[2]) * calibration.magScale[2]
-		};
-		mag.magX = applyGeo(gm[0], mArr);
-		mag.magY = applyGeo(gm[1], mArr);
-		mag.magZ = applyGeo(gm[2], mArr);
-	}
+	mag.update();	// only changes the mag output when the BMM150 reports new data
 }
 
 void BMX055::getAccel(AccelData* out) 
@@ -163,7 +140,7 @@ void BMX055::getGyro(GyroData* out)
 }
 void BMX055::getMag(MagData* out)
 {
-	memcpy(out, &mag, sizeof(mag));
+	mag.getMag(out);
 }
 
 int BMX055::setAccelRange(int range) {
@@ -325,58 +302,7 @@ void BMX055::calibrateAccelGyro(calData* cal)
 
 void BMX055::calibrateMag(calData* cal)
 {
-	uint16_t ii = 0, sample_count = 0;
-	float mag_bias[3] = { 0, 0, 0 }, mag_scale[3] = { 0, 0, 0 };
-	float mag_max[3] = { -1e9f, -1e9f, -1e9f }, mag_min[3] = { 1e9f, 1e9f, 1e9f };
-
-	// shoot for ~fifteen seconds of mag data
-	sample_count = 450;  // at 30 Hz ODR, new mag data is available every 33 ms
-
-	for (ii = 0; ii < sample_count; ii++)
-	{
-		int16_t MagCount[3];
-		uint8_t rawDataMag[6];
-		float magReading[3];
-
-		readBytesI2C(wire, MagAddress, BMX055_MAG_X_LSB, 6, &rawDataMag[0]);				// Read the 6 raw magnetometer data registers into data array
-
-		MagCount[0] = (int16_t)((rawDataMag[1] << 8) | (rawDataMag[0] & 0xF8)) >> 3;		  // Turn the MSB and LSB into a signed 13-bit value
-		MagCount[1] = (int16_t)((rawDataMag[3] << 8) | (rawDataMag[2] & 0xF8)) >> 3;
-		MagCount[2] = (int16_t)((rawDataMag[5] << 8) | (rawDataMag[4] & 0xFE)) >> 1;	      // Turn the MSB and LSB into a signed 15-bit value
-
-		magReading[0] = (float)(MagCount[0] * mResXY);
-		magReading[1] = (float)(MagCount[1] * mResXY);
-		magReading[2] = (float)(MagCount[2] * mResZ);
-
-		// Track scaled readings so the bias is in the same units update() subtracts it from
-		for (int jj = 0; jj < 3; jj++)
-		{
-			if (magReading[jj] > mag_max[jj]) mag_max[jj] = magReading[jj];
-			if (magReading[jj] < mag_min[jj]) mag_min[jj] = magReading[jj];
-		}
-		delay(33); // at 30 Hz ODR, new mag data is available every 33 ms
-	}
-
-	// Get hard iron correction
-	mag_bias[0] = (mag_max[0] + mag_min[0]) / 2; // get average x mag bias
-	mag_bias[1] = (mag_max[1] + mag_min[1]) / 2; // get average y mag bias
-	mag_bias[2] = (mag_max[2] + mag_min[2]) / 2; // get average z mag bias
-
-	cal->magBias[0] = mag_bias[0];
-	cal->magBias[1] = mag_bias[1];
-	cal->magBias[2] = mag_bias[2];
-
-	// Get soft iron correction estimate
-	mag_scale[0] = (mag_max[0] - mag_min[0]) / 2; // get average x axis max chord length in counts
-	mag_scale[1] = (mag_max[1] - mag_min[1]) / 2; // get average y axis max chord length in counts
-	mag_scale[2] = (mag_max[2] - mag_min[2]) / 2; // get average z axis max chord length in counts
-
-	float avg_rad = mag_scale[0] + mag_scale[1] + mag_scale[2];
-	avg_rad /= 3.0;
-
-	cal->magScale[0] = avg_rad / ((float)mag_scale[0]);
-	cal->magScale[1] = avg_rad / ((float)mag_scale[1]);
-	cal->magScale[2] = avg_rad / ((float)mag_scale[2]);
+	mag.calibrateMag(cal);	// BMM150 routine: trim-compensated readings, biases in uT
 }
 
 // Accel ODR = 2 * bandwidth. PMU_BW values 0x08-0x0F give BW 7.81-1000 Hz.
@@ -425,17 +351,4 @@ int BMX055::setGyroLPF(int lpf_hz) {
 	rmwByteI2C(wire, GyroAddress, BMX055_GYR_BW, 0x0F, best_reg);
 	currentGyroLPF = (lpf_hz == 0) ? 0 : best_bw;
 	return currentGyroLPF;
-}
-// BMX055 mag MAG_OM_ODR_SELF bits[5:3] ODR encoding (ascending Hz order with matching codes)
-static const int BMX055_MAG_ODR_TABLE[] = {2, 6, 8, 10, 15, 20, 25, 30};
-static const uint8_t BMX055_MAG_ODR_REG[] = {0x08, 0x10, 0x18, 0x00, 0x20, 0x28, 0x30, 0x38};
-
-int BMX055::setMagODR(int odr_hz) {
-	if (odr_hz <= 0) return -1;
-	int actual = nearestHigherODR(BMX055_MAG_ODR_TABLE, 8, odr_hz);
-	int idx = 0;
-	while (BMX055_MAG_ODR_TABLE[idx] != actual) idx++;
-	rmwByteI2C(wire, MagAddress, BMX055_MAG_OM_ODR_SELF, 0x38, BMX055_MAG_ODR_REG[idx]);
-	currentMagODR = actual;
-	return actual;
 }

@@ -127,7 +127,7 @@ void AK09918::calibrateMag(calData* cal)
 	mag_bias[1] = (mag_max[1] + mag_min[1]) / 2; // get average y mag bias in counts
 	mag_bias[2] = (mag_max[2] + mag_min[2]) / 2; // get average z mag bias in counts
 
-	cal->magBias[0] = (float)mag_bias[0] * mRes; // save mag biases in G for main program
+	cal->magBias[0] = (float)mag_bias[0] * mRes; // save mag biases in uT for main program
 	cal->magBias[1] = (float)mag_bias[1] * mRes;
 	cal->magBias[2] = (float)mag_bias[2] * mRes;
 
