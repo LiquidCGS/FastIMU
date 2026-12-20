@@ -72,6 +72,7 @@ int BMX055::init(calData cal, uint8_t address)
 
 	// Set magnetometer output data rate to 30hz and enter normal mode
 	setMagODR(30);
+	rmwByteI2C(wire, MagAddress, BMX055_MAG_OM_ODR_SELF, 0x06, 0x00);	// Opmode bits[2:1] = 00: normal mode (reset value 11 = sleep)
 
 	delay (100);
 	return 0;
@@ -79,68 +80,77 @@ int BMX055::init(calData cal, uint8_t address)
 
 void BMX055::update()
 {
-	bool accelReady = readByteI2C(wire, AccelAddress, BMX055_ACCD_X_LSB) & 0x01;
-	bool gyroReady  = readByteI2C(wire, GyroAddress,  BMX055_GYR_INT_STATUS_0) & 0x80;
-	bool magReady   = readByteI2C(wire, MagAddress,   BMX055_MAG_RHALL_LSB_DRDY) & 0x01;
-	if (!accelReady && !gyroReady && !magReady) return;
-
-	int16_t AccelCount[3] = {0};
-	int16_t GyroCount[3]  = {0};
-	int16_t MagCount[3]   = {0};
 	uint8_t rawDataAccel[7];
 	uint8_t rawDataGyro[6];
-	uint8_t rawDataMag[6];
 
-	if (accelReady) {
-		readBytesI2C(wire, AccelAddress, BMX055_ACCD_X_LSB, 7, &rawDataAccel[0]);
-		accel.timestamp = micros();
+	// Always burst-read LSB+MSB: reading an LSB on its own locks the matching MSB (shadowing)
+	// until that MSB is read, which would tear the next sample.
+	readBytesI2C(wire, AccelAddress, BMX055_ACCD_X_LSB, 7, &rawDataAccel[0]);
+	readBytesI2C(wire, GyroAddress, BMX055_GYR_RATE_X_LSB, 6, &rawDataGyro[0]);
+	bool magReady = readByteI2C(wire, MagAddress, BMX055_MAG_RHALL_LSB_DRDY) & 0x01;
+	uint32_t now = micros();
+
+	const int8_t* gm = GEO_MAP[geometryIndex];
+
+	// new_data_x (ACCD_X_LSB bit 0) is set when the accel registers were updated since the last read.
+	if (rawDataAccel[0] & 0x01) {
+		accel.timestamp = now;
+		int16_t AccelCount[3];
 		AccelCount[0] = (int16_t)((rawDataAccel[1] << 8) | (rawDataAccel[0] & 0xF0)) >> 4;
 		AccelCount[1] = (int16_t)((rawDataAccel[3] << 8) | (rawDataAccel[2] & 0xF0)) >> 4;
 		AccelCount[2] = (int16_t)((rawDataAccel[5] << 8) | (rawDataAccel[4] & 0xF0)) >> 4;
 		temperature = (float)(int8_t)rawDataAccel[6] * 0.5f + 23.f;	// ACCD_TEMP: 8-bit two's complement, 0.5 K/LSB, 0x00 = 23 degC
+
+		float aArr[3] = {
+			AccelCount[0] * aRes - calibration.accelBias[0],
+			AccelCount[1] * aRes - calibration.accelBias[1],
+			AccelCount[2] * aRes - calibration.accelBias[2]
+		};
+		accel.accelX = applyGeo(gm[0], aArr);
+		accel.accelY = applyGeo(gm[1], aArr);
+		accel.accelZ = applyGeo(gm[2], aArr);
 	}
 
-	if (gyroReady) {
-		readBytesI2C(wire, GyroAddress, BMX055_GYR_RATE_X_LSB, 6, &rawDataGyro[0]);
-		gyro.timestamp = micros();
-		GyroCount[0] = (rawDataGyro[1] << 8) | rawDataGyro[0];
-		GyroCount[1] = (rawDataGyro[3] << 8) | rawDataGyro[2];
-		GyroCount[2] = (rawDataGyro[5] << 8) | rawDataGyro[4];
+	// The gyro's new-data status (GYR 0x0A data_int) self-clears 280-400 us after each sample,
+	// too short to poll reliably, so a new gyro sample is detected by a change in the raw data.
+	int16_t GyroCount[3];
+	GyroCount[0] = (int16_t)((rawDataGyro[1] << 8) | rawDataGyro[0]);
+	GyroCount[1] = (int16_t)((rawDataGyro[3] << 8) | rawDataGyro[2]);
+	GyroCount[2] = (int16_t)((rawDataGyro[5] << 8) | rawDataGyro[4]);
+	if (GyroCount[0] != prevRawGyro[0] || GyroCount[1] != prevRawGyro[1] || GyroCount[2] != prevRawGyro[2]) {
+		prevRawGyro[0] = GyroCount[0];
+		prevRawGyro[1] = GyroCount[1];
+		prevRawGyro[2] = GyroCount[2];
+		gyro.timestamp = now;
+
+		float gArr[3] = {
+			GyroCount[0] * gRes - calibration.gyroBias[0],
+			GyroCount[1] * gRes - calibration.gyroBias[1],
+			GyroCount[2] * gRes - calibration.gyroBias[2]
+		};
+		gyro.gyroX = applyGeo(gm[0], gArr);
+		gyro.gyroY = applyGeo(gm[1], gArr);
+		gyro.gyroZ = applyGeo(gm[2], gArr);
 	}
 
 	if (magReady) {
+		uint8_t rawDataMag[6];
 		readBytesI2C(wire, MagAddress, BMX055_MAG_X_LSB, 6, &rawDataMag[0]);
-		mag.timestamp = micros();
+		mag.timestamp = now;
+		int16_t MagCount[3];
 		MagCount[0] = (int16_t)((rawDataMag[1] << 8) | (rawDataMag[0] & 0xF8)) >> 3;
 		MagCount[1] = (int16_t)((rawDataMag[3] << 8) | (rawDataMag[2] & 0xF8)) >> 3;
 		MagCount[2] = (int16_t)((rawDataMag[5] << 8) | (rawDataMag[4] & 0xFE)) >> 1;
+
+		float mArr[3] = {
+			(MagCount[0] * mResXY - calibration.magBias[0]) * calibration.magScale[0],
+			(MagCount[1] * mResXY - calibration.magBias[1]) * calibration.magScale[1],
+			(MagCount[2] * mResZ  - calibration.magBias[2]) * calibration.magScale[2]
+		};
+		mag.magX = applyGeo(gm[0], mArr);
+		mag.magY = applyGeo(gm[1], mArr);
+		mag.magZ = applyGeo(gm[2], mArr);
 	}
-
-	float ax = AccelCount[0] * aRes - calibration.accelBias[0];
-	float ay = AccelCount[1] * aRes - calibration.accelBias[1];
-	float az = AccelCount[2] * aRes - calibration.accelBias[2];
-
-	float gx = GyroCount[0] * gRes - calibration.gyroBias[0];
-	float gy = GyroCount[1] * gRes - calibration.gyroBias[1];
-	float gz = GyroCount[2] * gRes - calibration.gyroBias[2];
-
-	float mx = (float)(MagCount[0] * mResXY - calibration.magBias[0]) * calibration.magScale[0];
-	float my = (float)(MagCount[1] * mResXY - calibration.magBias[1]) * calibration.magScale[1];
-	float mz = (float)(MagCount[2] * mResZ  - calibration.magBias[2]) * calibration.magScale[2];
-
-	float aArr[3] = {ax, ay, az};
-	float gArr[3] = {gx, gy, gz};
-	float mArr[3] = {mx, my, mz};
-	const int8_t* gm = GEO_MAP[geometryIndex];
-	accel.accelX = applyGeo(gm[0], aArr);
-	accel.accelY = applyGeo(gm[1], aArr);
-	accel.accelZ = applyGeo(gm[2], aArr);
-	gyro.gyroX   = applyGeo(gm[0], gArr);
-	gyro.gyroY   = applyGeo(gm[1], gArr);
-	gyro.gyroZ   = applyGeo(gm[2], gArr);
-	mag.magX     = applyGeo(gm[0], mArr);
-	mag.magY     = applyGeo(gm[1], mArr);
-	mag.magZ     = applyGeo(gm[2], mArr);
 }
 
 void BMX055::getAccel(AccelData* out) 
@@ -206,7 +216,7 @@ int BMX055::setGyroRange(int range) {
 	else {
 		return -1;
 	}
-	rmwByteI2C(wire, AccelAddress, BMX055_GYR_RANGE, 0b00000111, c); // Write new BMX055_GYR_RANGE register value
+	rmwByteI2C(wire, GyroAddress, BMX055_GYR_RANGE, 0b00000111, c); // Write new BMX055_GYR_RANGE register value
 	return 0;
 }
 
@@ -317,7 +327,7 @@ void BMX055::calibrateMag(calData* cal)
 {
 	uint16_t ii = 0, sample_count = 0;
 	float mag_bias[3] = { 0, 0, 0 }, mag_scale[3] = { 0, 0, 0 };
-	float mag_max[3] = { 0.f, 0.f, 0.f }, mag_min[3] = { 0.f, 0.f, 0.f };
+	float mag_max[3] = { -1e9f, -1e9f, -1e9f }, mag_min[3] = { 1e9f, 1e9f, 1e9f };
 
 	// shoot for ~fifteen seconds of mag data
 	sample_count = 450;  // at 30 Hz ODR, new mag data is available every 33 ms
@@ -338,10 +348,11 @@ void BMX055::calibrateMag(calData* cal)
 		magReading[1] = (float)(MagCount[1] * mResXY);
 		magReading[2] = (float)(MagCount[2] * mResZ);
 
+		// Track scaled readings so the bias is in the same units update() subtracts it from
 		for (int jj = 0; jj < 3; jj++)
 		{
-			if (MagCount[jj] > mag_max[jj]) mag_max[jj] = MagCount[jj];
-			if (MagCount[jj] < mag_min[jj]) mag_min[jj] = MagCount[jj];
+			if (magReading[jj] > mag_max[jj]) mag_max[jj] = magReading[jj];
+			if (magReading[jj] < mag_min[jj]) mag_min[jj] = magReading[jj];
 		}
 		delay(33); // at 30 Hz ODR, new mag data is available every 33 ms
 	}
@@ -372,9 +383,10 @@ void BMX055::calibrateMag(calData* cal)
 static const int BMX055_ACCEL_ODR_TABLE[] = {15, 31, 62, 125, 250, 500, 1000, 2000};
 static const uint8_t BMX055_ACCEL_BW_REG[] = {0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F};
 
-// Gyro: distinct ODR values with highest available bandwidth for each.
+// Gyro: distinct ODR values with highest available bandwidth for each (datasheet GYR 0x10 table).
+// 0x07 = 100 Hz/32 Hz BW, 0x06 = 200 Hz/64 Hz, 0x03 = 400 Hz/47 Hz, 0x02 = 1000 Hz/116 Hz.
 static const int BMX055_GYRO_ODR_TABLE[] = {100, 200, 400, 1000};
-static const uint8_t BMX055_GYRO_BW_REG[] = {0x07, 0x06, 0x00, 0x01};
+static const uint8_t BMX055_GYRO_BW_REG[] = {0x07, 0x06, 0x03, 0x02};
 
 int BMX055::setAccelODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;

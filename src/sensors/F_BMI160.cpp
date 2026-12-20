@@ -256,6 +256,10 @@ void BMI160::calibrateAccelGyro(calData* cal)
 static const int BMI160_ODR_TABLE[] = {12, 25, 50, 100, 200, 400, 800, 1600};
 static const uint8_t BMI160_ODR_REG[] = {0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C};
 
+// Gyro ODR starts at 25 Hz: code 0x05 (12.5 Hz) is reserved for GYR_CONF.
+static const int BMI160_GYRO_ODR_TABLE[] = {25, 50, 100, 200, 400, 800, 1600};
+static const uint8_t BMI160_GYRO_ODR_REG[] = {0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C};
+
 int BMI160::setAccelODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
 	int actual = nearestHigherODR(BMI160_ODR_TABLE, 8, odr_hz);
@@ -270,11 +274,11 @@ int BMI160::setAccelODR(int odr_hz) {
 
 int BMI160::setGyroODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
-	int actual = nearestHigherODR(BMI160_ODR_TABLE, 8, odr_hz);
+	int actual = nearestHigherODR(BMI160_GYRO_ODR_TABLE, 7, odr_hz);
 	int idx = 0;
-	while (BMI160_ODR_TABLE[idx] != actual) idx++;
+	while (BMI160_GYRO_ODR_TABLE[idx] != actual) idx++;
 	uint8_t conf = readByteI2C(wire, IMUAddress, BMI160_GYR_CONF);
-	conf = (conf & 0xF0) | BMI160_ODR_REG[idx];
+	conf = (conf & 0xF0) | BMI160_GYRO_ODR_REG[idx];
 	rmwByteI2C(wire, IMUAddress, BMI160_GYR_CONF, 0b00001111, conf);
 	currentGyroODR = actual;
 	return actual;

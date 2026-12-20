@@ -58,49 +58,57 @@ int BMI055::init(calData cal, uint8_t address)
 
 void BMI055::update()
 {
-	bool accelReady = readByteI2C(wire, AccelAddress, BMI055_ACCD_X_LSB) & 0x01;
-	bool gyroReady  = readByteI2C(wire, GyroAddress,  BMI055_GYR_INT_STATUS_0) & 0x80;
-	if (!accelReady && !gyroReady) return;
-
-	int16_t AccelCount[3] = {0};
-	int16_t GyroCount[3]  = {0};
 	uint8_t rawDataAccel[7];
 	uint8_t rawDataGyro[6];
 
-	if (accelReady) {
-		readBytesI2C(wire, AccelAddress, BMI055_ACCD_X_LSB, 7, &rawDataAccel[0]);
-		accel.timestamp = micros();
+	// Always burst-read LSB+MSB: reading an LSB on its own locks the matching MSB (shadowing)
+	// until that MSB is read, which would tear the next sample.
+	readBytesI2C(wire, AccelAddress, BMI055_ACCD_X_LSB, 7, &rawDataAccel[0]);
+	readBytesI2C(wire, GyroAddress, BMI055_GYR_RATE_X_LSB, 6, &rawDataGyro[0]);
+	uint32_t now = micros();
+
+	const int8_t* gm = GEO_MAP[geometryIndex];
+
+	// new_data_x (ACCD_X_LSB bit 0) is set when the accel registers were updated since the last read.
+	if (rawDataAccel[0] & 0x01) {
+		accel.timestamp = now;
+		int16_t AccelCount[3];
 		AccelCount[0] = (int16_t)((rawDataAccel[1] << 8) | (rawDataAccel[0] & 0xF0)) >> 4;
 		AccelCount[1] = (int16_t)((rawDataAccel[3] << 8) | (rawDataAccel[2] & 0xF0)) >> 4;
 		AccelCount[2] = (int16_t)((rawDataAccel[5] << 8) | (rawDataAccel[4] & 0xF0)) >> 4;
 		temperature = (float)(int8_t)rawDataAccel[6] * 0.5f + 23.f;	// ACCD_TEMP: 8-bit two's complement, 0.5 K/LSB, 0x00 = 23 degC
+
+		float aArr[3] = {
+			AccelCount[0] * aRes - calibration.accelBias[0],
+			AccelCount[1] * aRes - calibration.accelBias[1],
+			AccelCount[2] * aRes - calibration.accelBias[2]
+		};
+		accel.accelX = applyGeo(gm[0], aArr);
+		accel.accelY = applyGeo(gm[1], aArr);
+		accel.accelZ = applyGeo(gm[2], aArr);
 	}
 
-	if (gyroReady) {
-		readBytesI2C(wire, GyroAddress, BMI055_GYR_RATE_X_LSB, 6, &rawDataGyro[0]);
-		gyro.timestamp = micros();
-		GyroCount[0] = (rawDataGyro[1] << 8) | rawDataGyro[0];
-		GyroCount[1] = (rawDataGyro[3] << 8) | rawDataGyro[2];
-		GyroCount[2] = (rawDataGyro[5] << 8) | rawDataGyro[4];
+	// The gyro's new-data status (GYR 0x0A data_int) self-clears 280-400 us after each sample,
+	// too short to poll reliably, so a new gyro sample is detected by a change in the raw data.
+	int16_t GyroCount[3];
+	GyroCount[0] = (int16_t)((rawDataGyro[1] << 8) | rawDataGyro[0]);
+	GyroCount[1] = (int16_t)((rawDataGyro[3] << 8) | rawDataGyro[2]);
+	GyroCount[2] = (int16_t)((rawDataGyro[5] << 8) | rawDataGyro[4]);
+	if (GyroCount[0] != prevRawGyro[0] || GyroCount[1] != prevRawGyro[1] || GyroCount[2] != prevRawGyro[2]) {
+		prevRawGyro[0] = GyroCount[0];
+		prevRawGyro[1] = GyroCount[1];
+		prevRawGyro[2] = GyroCount[2];
+		gyro.timestamp = now;
+
+		float gArr[3] = {
+			GyroCount[0] * gRes - calibration.gyroBias[0],
+			GyroCount[1] * gRes - calibration.gyroBias[1],
+			GyroCount[2] * gRes - calibration.gyroBias[2]
+		};
+		gyro.gyroX = applyGeo(gm[0], gArr);
+		gyro.gyroY = applyGeo(gm[1], gArr);
+		gyro.gyroZ = applyGeo(gm[2], gArr);
 	}
-
-	float ax = AccelCount[0] * (float)aRes - calibration.accelBias[0];
-	float ay = AccelCount[1] * (float)aRes - calibration.accelBias[1];
-	float az = AccelCount[2] * (float)aRes - calibration.accelBias[2];
-
-	float gx = GyroCount[0] * (float)gRes - calibration.gyroBias[0];
-	float gy = GyroCount[1] * (float)gRes - calibration.gyroBias[1];
-	float gz = GyroCount[2] * (float)gRes - calibration.gyroBias[2];
-
-	float aArr[3] = {ax, ay, az};
-	float gArr[3] = {gx, gy, gz};
-	const int8_t* gm = GEO_MAP[geometryIndex];
-	accel.accelX = applyGeo(gm[0], aArr);
-	accel.accelY = applyGeo(gm[1], aArr);
-	accel.accelZ = applyGeo(gm[2], aArr);
-	gyro.gyroX   = applyGeo(gm[0], gArr);
-	gyro.gyroY   = applyGeo(gm[1], gArr);
-	gyro.gyroZ   = applyGeo(gm[2], gArr);
 }
 
 void BMI055::getAccel(AccelData* out) 
@@ -162,7 +170,7 @@ int BMI055::setGyroRange(int range) {
 	else {
 		return -1;
 	}
-	rmwByteI2C(wire, AccelAddress, BMI055_GYR_RANGE, 0b00000111, c); // Write new BMX055_GYR_RANGE register value
+	rmwByteI2C(wire, GyroAddress, BMI055_GYR_RANGE, 0b00000111, c); // Write new BMI055_GYR_RANGE register value
 	return 0;
 }
 
@@ -273,9 +281,10 @@ void BMI055::calibrateAccelGyro(calData* cal)
 static const int BMI055_ACCEL_ODR_TABLE[] = {15, 31, 62, 125, 250, 500, 1000, 2000};
 static const uint8_t BMI055_ACCEL_BW_REG[] = {0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F};
 
-// Gyro: distinct ODR values with highest available bandwidth for each.
+// Gyro: distinct ODR values with highest available bandwidth for each (datasheet GYR 0x10 table).
+// 0x07 = 100 Hz/32 Hz BW, 0x06 = 200 Hz/64 Hz, 0x03 = 400 Hz/47 Hz, 0x02 = 1000 Hz/116 Hz.
 static const int BMI055_GYRO_ODR_TABLE[] = {100, 200, 400, 1000};
-static const uint8_t BMI055_GYRO_BW_REG[] = {0x07, 0x06, 0x00, 0x01};
+static const uint8_t BMI055_GYRO_BW_REG[] = {0x07, 0x06, 0x03, 0x02};
 
 int BMI055::setAccelODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;

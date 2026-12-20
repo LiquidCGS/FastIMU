@@ -78,7 +78,7 @@ public:
 
 	int setGyroRange(int range) override;
 	int setAccelRange(int range) override;
-	int setIMUGeometry(int index) override { geometryIndex = index; return 0; };
+	int setIMUGeometry(int index) override { if (index < 0 || index > 7) return -1; geometryIndex = index; return 0; };
 
 	int setAccelODR(int odr_hz) override;
 	int setGyroODR(int odr_hz) override;
@@ -130,6 +130,7 @@ private:
 	AccelData accel = { 0 };
 	GyroData gyro = { 0 };
 	MagData mag = { 0 };
+	int16_t prevRawGyro[3] = { 0 };		//last raw gyro sample, used to detect new gyro data
 
 	calData calibration;
 

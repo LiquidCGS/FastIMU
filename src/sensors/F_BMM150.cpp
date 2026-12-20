@@ -31,6 +31,7 @@ int BMM150::init(calData cal, uint8_t address)
 
 	// Normal mode, 30 Hz ODR
 	setMagODR(30);
+	rmwByteI2C(wire, IMUAddress, BMM150_CONFIG, 0x06, 0x00);	// Opmode bits[2:1] = 00: normal mode (reset value 11 = sleep)
 
 	// Regular preset repetitions
 	writeByteI2C(wire, IMUAddress, BMM150_REPXY, 0x04);
