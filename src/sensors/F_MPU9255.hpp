@@ -143,7 +143,7 @@
 
 class MPU9255 : public IMUBase {
 public:
-	explicit MPU9255(TwoWire& wire = Wire) : wire(wire) {};
+	explicit MPU9255(TwoWire& wire = Wire) : mag(wire), wire(wire) {};
 
 	// Inherited via IMUBase
 	int init(calData cal, uint8_t address = MPU9255_DEFAULT_ADDRESS) override;
