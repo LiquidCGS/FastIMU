@@ -27,6 +27,7 @@
 #define BMM150_TRIM_Z2      0x68
 
 #define BMM150_WHOAMI_VALUE 0x32
+#define BMM150_DEFAULT_ADDRESS 0x10		// CSB and SDO low; 0x11/0x12/0x13 for other pin straps
 
 /* Overflow in raw ADC counts */
 #define BMM150_OVF_XY       ((int16_t)-4096)
@@ -46,7 +47,7 @@ public:
 	explicit BMM150(TwoWire& wire = Wire) : wire(wire) {};
 
 	// Inherited via IMUBase
-	int init(calData cal, uint8_t address) override;
+	int init(calData cal, uint8_t address = BMM150_DEFAULT_ADDRESS) override;
 
 	void update() override;
 	void getAccel(AccelData* out) override {};
