@@ -300,12 +300,13 @@ void ICM20948::calibrateMag(calData* cal)
 
 	// ~15 seconds at 100 Hz
 	for (uint16_t ii = 0; ii < 1500; ii++) {
-		uint8_t rawData[6] = {0};
-		// SLV0 deposits AK09916 data here; little-endian byte order
-		readBytesI2C(wire, IMUAddress, ICM20948_EXT_SLV_SENS_DATA_00, 6, rawData);
-		mag_temp[0] = (int16_t)((rawData[1] << 8) | rawData[0]);
-		mag_temp[1] = (int16_t)((rawData[3] << 8) | rawData[2]);
-		mag_temp[2] = (int16_t)((rawData[5] << 8) | rawData[4]);
+		uint8_t rawData[7] = {0};
+		// SLV0 burst-reads the AK09916 starting at ST1, so EXT_SLV_SENS_DATA_00 holds ST1 and
+		// HXL..HZH (little-endian) follow in 01..06 -- the same layout update() uses.
+		readBytesI2C(wire, IMUAddress, ICM20948_EXT_SLV_SENS_DATA_00, 7, rawData);
+		mag_temp[0] = (int16_t)((rawData[2] << 8) | rawData[1]);
+		mag_temp[1] = (int16_t)((rawData[4] << 8) | rawData[3]);
+		mag_temp[2] = (int16_t)((rawData[6] << 8) | rawData[5]);
 		for (int jj = 0; jj < 3; jj++) {
 			if (mag_temp[jj] > mag_max[jj]) mag_max[jj] = mag_temp[jj];
 			if (mag_temp[jj] < mag_min[jj]) mag_min[jj] = mag_temp[jj];
