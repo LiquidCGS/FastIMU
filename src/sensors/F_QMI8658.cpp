@@ -294,6 +294,10 @@ static const uint8_t QMI8658_ODR_REG[] = {0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x
 // rate but report the real one.
 static const int QMI8658A_ODR_REAL[] = {56, 112, 224, 448, 897, 1794, 3587, 7174};
 
+// CTRL5: gLPF_MODE bits 6:5, gLPF_EN bit 4, aLPF_MODE bits 2:1, aLPF_EN bit 0.
+// LPF mode 00/01/10/11 = 2.62% / 3.59% / 5.32% / 14.0% of ODR (same for accel and gyro).
+static const float QMI8658_LPF_FACTORS[] = {0.0262f, 0.0359f, 0.0532f, 0.140f};
+
 int QMI8658::setAccelODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
 	int actual = nearestHigherODR(QMI8658_ODR_TABLE, 8, odr_hz);
@@ -304,6 +308,7 @@ int QMI8658::setAccelODR(int odr_hz) {
 	rmwByteI2C(wire, IMUAddress, QMI8658_CTRL2, 0x0F, QMI8658_ODR_REG[idx]);
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
 	currentAccelODR = isQMI8658A ? QMI8658A_ODR_REAL[idx] : actual;
+	if (currentAccelLPF) currentAccelLPF = (int)(QMI8658_LPF_FACTORS[(readByteI2C(wire, IMUAddress, QMI8658_CTRL5) >> 1) & 0x03] * currentAccelODR);	// same filter mode, new cutoff
 	return currentAccelODR;
 }
 
@@ -317,12 +322,9 @@ int QMI8658::setGyroODR(int odr_hz) {
 	rmwByteI2C(wire, IMUAddress, QMI8658_CTRL3, 0x0F, QMI8658_ODR_REG[idx]);
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
 	currentGyroODR = isQMI8658A ? QMI8658A_ODR_REAL[idx] : actual;
+	if (currentGyroLPF) currentGyroLPF = (int)(QMI8658_LPF_FACTORS[(readByteI2C(wire, IMUAddress, QMI8658_CTRL5) >> 5) & 0x03] * currentGyroODR);	// same filter mode, new cutoff
 	return currentGyroODR;
 }
-
-// CTRL5: gLPF_MODE bits 6:5, gLPF_EN bit 4, aLPF_MODE bits 2:1, aLPF_EN bit 0.
-// LPF mode 00/01/10/11 = 2.62% / 3.59% / 5.32% / 14.0% of ODR (same for accel and gyro).
-static const float QMI8658_LPF_FACTORS[] = {0.0262f, 0.0359f, 0.0532f, 0.140f};
 
 static int QMI8658_nearestLPFMode(int odr_hz, int lpf_hz, int* bw_out) {
 	int best_idx = 0;

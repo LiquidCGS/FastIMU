@@ -296,6 +296,10 @@ int BMI055::setAccelODR(int odr_hz) {
 	return actual;
 }
 
+static const int BMI055_GYRO_BW_ODR[]  = {2000, 2000, 1000,  400, 200, 100, 200, 100};
+static const int BMI055_GYRO_BW_HZ[]   = { 523,  230,  116,   47,  23,  12,  64,  32};
+static const uint8_t BMI055_GYRO_BW_REG2[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07};
+
 int BMI055::setGyroODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
 	int actual = nearestHigherODR(BMI055_GYRO_ODR_TABLE, 4, odr_hz);
@@ -303,12 +307,9 @@ int BMI055::setGyroODR(int odr_hz) {
 	while (BMI055_GYRO_ODR_TABLE[idx] != actual) idx++;
 	rmwByteI2C(wire, GyroAddress, BMI055_GYR_BW, 0b00001111, BMI055_GYRO_BW_REG[idx]);
 	currentGyroODR = actual;
+	if (currentGyroLPF) currentGyroLPF = BMI055_GYRO_BW_HZ[BMI055_GYRO_BW_REG[idx]];	// the register just written also selects this bandwidth (the widest at this ODR)
 	return actual;
 }
-
-static const int BMI055_GYRO_BW_ODR[]  = {2000, 2000, 1000,  400, 200, 100, 200, 100};
-static const int BMI055_GYRO_BW_HZ[]   = { 523,  230,  116,   47,  23,  12,  64,  32};
-static const uint8_t BMI055_GYRO_BW_REG2[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07};
 
 int BMI055::setGyroLPF(int lpf_hz) {
 	int best_bw = -1;

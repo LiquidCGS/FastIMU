@@ -115,6 +115,7 @@ private:
 	int currentGyroODR = 104;
 	int currentAccelLPF = 0;
 	int currentGyroLPF = 0;
+	uint8_t accelLPFSetting = 0, gyroLPFSetting = 0;	// filter settings in use, to work out the cutoff at another ODR
 
 	float temperature = 0.f;
 	AccelData accel = { 0 };

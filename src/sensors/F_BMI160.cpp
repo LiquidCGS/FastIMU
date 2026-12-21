@@ -263,6 +263,15 @@ static const uint8_t BMI160_ODR_REG[] = {0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0
 static const int BMI160_GYRO_ODR_TABLE[] = {25, 50, 100, 200, 400, 800, 1600};
 static const uint8_t BMI160_GYRO_ODR_REG[] = {0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0C};
 
+// 3 dB cutoff in normal filter mode (bwp = 2) at each ODR: datasheet table 12 (accel, X/Y axes) and the table in
+// 2.4.2.1 (gyro). OSR2 (bwp = 1) halves it and OSR4 (bwp = 0) quarters it.
+static const float BMI160_ACCEL_BW_NORMAL[] = {5.06f, 10.12f, 20.25f, 40.5f, 80.f, 162.f, 324.f, 684.f};	// ODR 12.5 .. 1600 Hz
+static const float BMI160_GYRO_BW_NORMAL[] = {10.7f, 20.8f, 39.9f, 74.6f, 136.6f, 254.6f, 523.9f};		// ODR 25 .. 1600 Hz
+
+static int BMI160_bandwidth(float normalBw, uint8_t bwp) {
+	return (int)(normalBw / (float)(4 >> bwp) + 0.5f);
+}
+
 int BMI160::setAccelODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
 	int actual = nearestHigherODR(BMI160_ODR_TABLE, 8, odr_hz);
@@ -272,6 +281,7 @@ int BMI160::setAccelODR(int odr_hz) {
 	conf = (conf & 0xF0) | BMI160_ODR_REG[idx];
 	rmwByteI2C(wire, IMUAddress, BMI160_ACC_CONF, 0b00001111, conf);
 	currentAccelODR = actual;
+	if (currentAccelLPF) currentAccelLPF = BMI160_bandwidth(BMI160_ACCEL_BW_NORMAL[idx], (conf >> 4) & 0x03);	// same filter mode, new cutoff
 	return actual;
 }
 
@@ -284,20 +294,16 @@ int BMI160::setGyroODR(int odr_hz) {
 	conf = (conf & 0xF0) | BMI160_GYRO_ODR_REG[idx];
 	rmwByteI2C(wire, IMUAddress, BMI160_GYR_CONF, 0b00001111, conf);
 	currentGyroODR = actual;
+	if (currentGyroLPF) currentGyroLPF = BMI160_bandwidth(BMI160_GYRO_BW_NORMAL[idx], (conf >> 4) & 0x03);	// same filter mode, new cutoff
 	return actual;
 }
-
-// 3 dB cutoff in normal filter mode (bwp = 2) at each ODR: datasheet table 12 (accel, X/Y axes) and the table in
-// 2.4.2.1 (gyro). OSR2 (bwp = 1) halves it and OSR4 (bwp = 0) quarters it.
-static const float BMI160_ACCEL_BW_NORMAL[] = {5.06f, 10.12f, 20.25f, 40.5f, 80.f, 162.f, 324.f, 684.f};	// ODR 12.5 .. 1600 Hz
-static const float BMI160_GYRO_BW_NORMAL[] = {10.7f, 20.8f, 39.9f, 74.6f, 136.6f, 254.6f, 523.9f};		// ODR 25 .. 1600 Hz
 
 // Filter mode whose bandwidth at this ODR is nearest lpf_hz: returns bwp (0 = OSR4, 1 = OSR2, 2 = normal).
 static uint8_t BMI160_nearestBwp(float normalBw, int lpf_hz, int* bw_out) {
 	uint8_t best = 0;
 	int bestBw = 0, bestDist = 0x7FFF;
 	for (uint8_t bwp = 0; bwp < 3; bwp++) {
-		int bw = (int)(normalBw / (float)(4 >> bwp) + 0.5f);
+		int bw = BMI160_bandwidth(normalBw, bwp);
 		int d = abs(bw - lpf_hz);
 		if (d < bestDist) { bestDist = d; bestBw = bw; best = bwp; }
 	}

@@ -103,9 +103,9 @@ creates a hybrid `MPU6050` and `QMC5883L` IMU object that behaves as a single IM
 
 * ```setGyroLPF``` Same as ```setAccelLPF``` but for the gyroscope. On sensors where the available bandwidths are ODR-dependent (e.g. LSM6DS3/DSL, QMI8658, BMI160, BMI055/BMX055), the nearest available bandwidth at the current ODR is selected without changing the ODR.
 
-* ```getAccelLPF``` Returns the accelerometer LPF cutoff frequency in Hz as last set by ```setAccelLPF```, 0 if disabled, or -1 if not supported.
+* ```getAccelLPF``` Returns the accelerometer LPF cutoff frequency in Hz currently in use, 0 if disabled, or -1 if not supported. On sensors where the cutoff depends on the ODR, it changes along with the ODR.
 
-* ```getGyroLPF``` Returns the gyroscope LPF cutoff frequency in Hz as last set by ```setGyroLPF```, 0 if disabled, or -1 if not supported.
+* ```getGyroLPF``` Returns the gyroscope LPF cutoff frequency in Hz currently in use, 0 if disabled, or -1 if not supported. On sensors where the cutoff depends on the ODR, it changes along with the ODR.
 
 * ```calibrateAccelGyro``` Takes in a pointer to calibration data and runs a Accelerometer and Gyroscope calibration, storing the new accelerometer and gyroscope calibration data in it. the IMU should be kept completely still and level during this.
 
