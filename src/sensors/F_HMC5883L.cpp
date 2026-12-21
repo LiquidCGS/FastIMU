@@ -121,6 +121,7 @@ void HMC5883L::calibrateMag(calData* cal)
 	cal->magScale[0] = avg_rad / ((float)mag_scale[0]);
 	cal->magScale[1] = avg_rad / ((float)mag_scale[1]);
 	cal->magScale[2] = avg_rad / ((float)mag_scale[2]);
+	cal->valid = true;	// so init(cal) applies it; mag-only sensors have no calibrateAccelGyro to set it
 }
 
 // HMC5883L CFGA bits[4:2]: 0=0.75Hz, 1=1.5Hz, 2=3Hz, 3=7.5Hz, 4=15Hz, 5=30Hz, 6=75Hz

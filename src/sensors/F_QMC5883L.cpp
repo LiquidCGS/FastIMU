@@ -24,25 +24,26 @@ int QMC5883L::init(calData cal, uint8_t address)
 	delay(100);
 	writeByteI2C(wire, IMUAddress, QMC5883L_RESET2, 0x01);
 	delay(100);
-	//start up sensor, 200hz ODR, 128 OSR, 8G, Continuous mode.
+	//start up sensor, 200hz ODR, 512 OSR, 8G, Continuous mode.
 	writeByteI2C(wire, IMUAddress, QMC5883L_CTRL, 0x1D);
 	return 0;
 }
 
 void QMC5883L::update()
 {
-	if (!(readByteI2C(wire, IMUAddress, QMC5883L_STATUS) & 0x01)) {
+	uint8_t status = readByteI2C(wire, IMUAddress, QMC5883L_STATUS);
+	if (!(status & 0x01)) {		// DRDY: no new data
+		return;
+	}
+	if (status & 0x02) {		// OVL: the latest sample is out of range; skip it (the flag clears once a sample is back in range)
 		return;
 	}
 	uint8_t rawData[6] = { 0 };
 	int16_t magCount[3] = { 0, 0, 0 };
 	readBytesI2C(wire, IMUAddress, QMC5883L_X_LSB, 6, &rawData[0]);
-
-	if (!(readByteI2C(wire, IMUAddress, QMC5883L_STATUS) & 0x02)) {                                           // Check if magnetic sensor overflow set, if not then report data
 	magCount[0] = ((int16_t)rawData[1] << 8) | rawData[0];   // Turn the MSB and LSB into a signed 16-bit value
 	magCount[1] = ((int16_t)rawData[3] << 8) | rawData[2];   // Data stored as little Endian
 	magCount[2] = ((int16_t)rawData[5] << 8) | rawData[4];
-	}
 	mag.timestamp = micros();
 	// Calculate the mag value
 	float mx, my, mz;
@@ -52,7 +53,9 @@ void QMC5883L::update()
 	
 	readBytesI2C(wire, IMUAddress, QMC5883L_T_LSB, 2, &rawData[0]);
 	int16_t rawTemp = (int16_t)(((uint16_t)rawData[1] << 8) | rawData[0]);
-	temperature = (float)rawTemp * tRes + 20.f;
+	// The chip's temperature offset is not factory calibrated (only changes are accurate), so this is a fixed
+	// offset: in testing it read within 1.5 C of an MPU6050 next to it.
+	temperature = (float)rawTemp * tRes + 40.f;
 	float mArr[3] = {mx, my, mz};
 	const int8_t* gm = GEO_MAP[geometryIndex];
 	mag.magX = applyGeo(gm[0], mArr);
@@ -111,6 +114,7 @@ void QMC5883L::calibrateMag(calData* cal)
 	cal->magScale[0] = avg_rad / ((float)mag_scale[0]);
 	cal->magScale[1] = avg_rad / ((float)mag_scale[1]);
 	cal->magScale[2] = avg_rad / ((float)mag_scale[2]);
+	cal->valid = true;	// so init(cal) applies it; mag-only sensors have no calibrateAccelGyro to set it
 }
 
 // QMC5883L CTRL bits[3:2]: 00=10Hz, 01=50Hz, 10=100Hz, 11=200Hz

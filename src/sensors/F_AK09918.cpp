@@ -151,6 +151,7 @@ void AK09918::calibrateMag(calData* cal)
 	cal->magScale[0] = avg_rad / ((float)mag_scale[0]);
 	cal->magScale[1] = avg_rad / ((float)mag_scale[1]);
 	cal->magScale[2] = avg_rad / ((float)mag_scale[2]);
+	cal->valid = true;	// so init(cal) applies it; mag-only sensors have no calibrateAccelGyro to set it
 
 	if (continuousODR) {
 		setMagODR(continuousODR);	// back to the continuous mode that was active (via power-down)

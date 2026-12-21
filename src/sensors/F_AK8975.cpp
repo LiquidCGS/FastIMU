@@ -43,6 +43,10 @@ int AK8975::init(calData cal, uint8_t address)
 }
 
 void AK8975::update() {	
+	// Check the mode before data ready. A finished measurement sets DRDY and returns the mode to power-down at the same
+	// moment, and starting a new one clears DRDY: checked the other way round, a measurement that ends between the two
+	// reads is thrown away, and since the timing repeats with every trigger that can happen every single time.
+	if (readByteI2C(wire, AK8975_ADDRESS, AK8975_CNTL) & 0x01) return;	// still measuring
 	if (dataAvailable())	
 	{
 		int16_t magCount[3] = { 0, 0, 0 };                           // Stores the 16-bit signed magnetometer sensor output
@@ -58,8 +62,10 @@ void AK8975::update() {
 		
 		float mx, my, mz;
 
-		mx = (float)(magCount[1] * mRes * factoryMagCal[1] - calibration.magBias[1]) * calibration.magScale[1];
-		my = (float)(magCount[0] * mRes * factoryMagCal[0] - calibration.magBias[0]) * calibration.magScale[0];  // get actual magnetometer value, this depends on scale being set
+		// The chip's own Z points into the package. Turn the frame 180 degrees about X so Z points up when the chip is face up
+		// and X follows the module's printed X arrow (checked against an MPU6050's gyro on hardware).
+		mx = (float)(magCount[0] * mRes * factoryMagCal[0] - calibration.magBias[0]) * calibration.magScale[0];
+		my = -(float)(magCount[1] * mRes * factoryMagCal[1] - calibration.magBias[1]) * calibration.magScale[1];  // get actual magnetometer value, this depends on scale being set
 		mz = -(float)(magCount[2] * mRes * factoryMagCal[2] - calibration.magBias[2]) * calibration.magScale[2];
 
 		float mArr[3] = {mx, my, mz};
@@ -70,9 +76,7 @@ void AK8975::update() {
 	}
 	else
 	{
-		if(!(readByteI2C(wire, AK8975_ADDRESS, AK8975_CNTL) & 0x01)){
-			writeByteI2C(wire, AK8975_ADDRESS, AK8975_CNTL, 0x01); // Set magnetometer to single measure mode.
-		}
+		writeByteI2C(wire, AK8975_ADDRESS, AK8975_CNTL, 0x01); // Set magnetometer to single measure mode.
 	}
 	//    // Apply mag soft iron error compensation
 	//    mx = x * calibration.mag_softiron_matrix[0][0] + y * calibration.mag_softiron_matrix[0][1] + z * calibration.mag_softiron_matrix[0][2];
@@ -156,4 +160,5 @@ void AK8975::calibrateMag(calData* cal)
 	cal->magScale[0] = avg_rad / ((float)mag_scale[0]);
 	cal->magScale[1] = avg_rad / ((float)mag_scale[1]);
 	cal->magScale[2] = avg_rad / ((float)mag_scale[2]);
+	cal->valid = true;	// so init(cal) applies it; mag-only sensors have no calibrateAccelGyro to set it
 }

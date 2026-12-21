@@ -144,6 +144,7 @@ void AK8963::calibrateMag(calData* cal)
 	cal->magScale[0] = avg_rad / ((float)mag_scale[0]);
 	cal->magScale[1] = avg_rad / ((float)mag_scale[1]);
 	cal->magScale[2] = avg_rad / ((float)mag_scale[2]);
+	cal->valid = true;	// so init(cal) applies it; mag-only sensors have no calibrateAccelGyro to set it
 }
 
 // AK8963 supports 8 Hz (mode 0x02) and 100 Hz (mode 0x06) continuous modes.
