@@ -69,7 +69,9 @@
 	ICM20948 REGISTERS Bank 3
 
 */
+#define ICM20948_I2C_MST_ODR_CONFIG 0x00
 #define ICM20948_I2C_MST_CTRL       0x01
+#define ICM20948_I2C_MST_DELAY_CTRL 0x02
 #define ICM20948_I2C_SLV0_ADDR      0x03
 #define ICM20948_I2C_SLV0_REG       0x04
 #define ICM20948_I2C_SLV0_CTRL      0x05
@@ -150,7 +152,11 @@ public:
 
 private:
 	int currentAccelODR = 1125;
-	int currentGyroODR = 1100;
+	int currentGyroODR = 1125;
+	uint8_t gyroDiv = 0;
+	uint16_t accelDiv = 0;
+	uint32_t accelPeriodUs = 889;
+	uint32_t lastAccelSample = 0;
 	int currentMagODR = 100;
 	int currentAccelLPF = 111;
 	int currentGyroLPF = 152;

@@ -30,7 +30,7 @@ int ICM20948::init(calData cal, uint8_t address)
 	writeByteI2C(wire, IMUAddress, ICM20948_PWR_MGMT_2, 0x00); // Enable accel and gyro
 	delay(200);
 
-	setGyroODR(1100);
+	setGyroODR(1125);
 	setGyroRange(2000);
 	setGyroLPF(152);
 	setAccelODR(1125);
@@ -60,29 +60,30 @@ int ICM20948::init(calData cal, uint8_t address)
 	}
 	if (!found) return -2;
 
-	// Power-down then start 100 Hz continuous measurement
-	writeAK(AK09916_CNTL2, 0x00);
-	delay(10);
-	writeAK(AK09916_CNTL2, 0x08);
-	delay(10);
-
 	// Configure SLV0 to automatically burst-read 9 bytes from AK09916 ST1 each cycle
 	// (ST1 + HXL..HZH + TMPS + ST2 — reading ST2 clears AK09916's measurement buffer)
 	selectBank(3);
 	writeByteI2C(wire, IMUAddress, ICM20948_I2C_SLV0_ADDR, 0x80 | AK09916_ADDRESS);
 	writeByteI2C(wire, IMUAddress, ICM20948_I2C_SLV0_REG,  AK09916_ST1);
 	writeByteI2C(wire, IMUAddress, ICM20948_I2C_SLV0_CTRL, 0x89);  // EN + 9 bytes
+	// Update EXT_SLV_SENS_DATA only once the whole burst has arrived, so a host read never sees half a sample
+	writeByteI2C(wire, IMUAddress, ICM20948_I2C_MST_DELAY_CTRL, 0x80);  // DELAY_ES_SHADOW
 	selectBank(0);
 	delay(10);
 
 	magInitialized = true;
+	setMagODR(100);		// 100 Hz continuous, with the I2C master rate to match
 	return 0;
 }
 
 
 void ICM20948::update()
 {
-	if (!(readByteI2C(wire, IMUAddress, ICM20948_DATA_RDY_STATUS) & 0x01)) { return; }
+	// DATA_RDY follows the gyro ODR only; the accel registers refresh at the accel's own rate. When the accel is
+	// the faster one, also poll for its samples from 3/4 of an accel period after the last one.
+	bool gyroReady = readByteI2C(wire, IMUAddress, ICM20948_DATA_RDY_STATUS) & 0x01;
+	bool accelDue = accelDiv < gyroDiv && (uint32_t)(micros() - lastAccelSample) >= accelPeriodUs - accelPeriodUs / 4;
+	if (!gyroReady && !accelDue) { return; }
 
 	// Read 21 bytes: ACCEL(6) + GYRO(6) + TEMP(2) + EXT_SLV_SENS_DATA(7: ST1 + HXL..HZH)
 	// rawData[14] = AK09916 ST1 (bit 0 = DRDY), rawData[15..20] = HXL..HZH
@@ -90,7 +91,7 @@ void ICM20948::update()
 	readBytesI2C(wire, IMUAddress, ICM20948_ACCEL_XOUT_H, 21, &rawData[0]);
 
 	uint32_t now = micros();
-	gyro.timestamp = now;
+	if (gyroReady) gyro.timestamp = now;
 
 	int16_t rawAccel[3], rawGyro[3], rawTemp;
 	rawAccel[0] = ((int16_t)rawData[0]  << 8) | rawData[1];
@@ -101,12 +102,19 @@ void ICM20948::update()
 	rawGyro[2]  = ((int16_t)rawData[10] << 8) | rawData[11];
 	rawTemp     = ((int16_t)rawData[12] << 8) | rawData[13];
 
-	// Only advance accel timestamp when the output registers actually changed
-	if (rawAccel[0] != prevRawAccel[0] || rawAccel[1] != prevRawAccel[1] || rawAccel[2] != prevRawAccel[2]) {
-		accel.timestamp = now;
+	// New accel sample: with equal dividers there is one per gyro sample, even when the value repeats (it does under
+	// heavy filtering). Otherwise the registers must have changed, or 1.5 accel periods have passed (a repeated value).
+	bool accelChanged = rawAccel[0] != prevRawAccel[0] || rawAccel[1] != prevRawAccel[1] || rawAccel[2] != prevRawAccel[2];
+	bool accelNew = accelDiv == gyroDiv ? gyroReady
+		: accelChanged || (uint32_t)(now - lastAccelSample) >= accelPeriodUs + accelPeriodUs / 2;
+	if (accelChanged) {
 		prevRawAccel[0] = rawAccel[0];
 		prevRawAccel[1] = rawAccel[1];
 		prevRawAccel[2] = rawAccel[2];
+	}
+	if (accelNew) {
+		accel.timestamp = now;
+		lastAccelSample = now;
 	}
 
 	temperature = (float)rawTemp / 333.87f + 21.0f;
@@ -131,10 +139,11 @@ void ICM20948::update()
 			prevRawMag[0] = mc[0]; prevRawMag[1] = mc[1]; prevRawMag[2] = mc[2];
 			mag.timestamp = now;
 
-			// Remap AK09916 axes to align with ICM20948, then apply geometry
+			// AK09916 axes in the ICM20948 frame: x = mag X, y = -mag Y, z = -mag Z (checked against the gyro on hardware),
+			// then apply geometry
 			float mArr[3];
-			mArr[0] = ((float)mc[1] * mRes - calibration.magBias[1]) * calibration.magScale[1];
-			mArr[1] = ((float)mc[0] * mRes - calibration.magBias[0]) * calibration.magScale[0];
+			mArr[0] = ((float)mc[0] * mRes - calibration.magBias[0]) * calibration.magScale[0];
+			mArr[1] = -((float)mc[1] * mRes - calibration.magBias[1]) * calibration.magScale[1];
 			mArr[2] = -((float)mc[2] * mRes - calibration.magBias[2]) * calibration.magScale[2];
 			mag.magX = applyGeo(gm[0], mArr);
 			mag.magY = applyGeo(gm[1], mArr);
@@ -142,14 +151,18 @@ void ICM20948::update()
 		}
 	}
 
-	float aArr[3] = {ax, ay, az};
-	float gArr[3] = {gx, gy, gz};
-	accel.accelX = applyGeo(gm[0], aArr);
-	accel.accelY = applyGeo(gm[1], aArr);
-	accel.accelZ = applyGeo(gm[2], aArr);
-	gyro.gyroX   = applyGeo(gm[0], gArr);
-	gyro.gyroY   = applyGeo(gm[1], gArr);
-	gyro.gyroZ   = applyGeo(gm[2], gArr);
+	if (accelNew) {
+		float aArr[3] = {ax, ay, az};
+		accel.accelX = applyGeo(gm[0], aArr);
+		accel.accelY = applyGeo(gm[1], aArr);
+		accel.accelZ = applyGeo(gm[2], aArr);
+	}
+	if (gyroReady) {
+		float gArr[3] = {gx, gy, gz};
+		gyro.gyroX   = applyGeo(gm[0], gArr);
+		gyro.gyroY   = applyGeo(gm[1], gArr);
+		gyro.gyroZ   = applyGeo(gm[2], gArr);
+	}
 }
 
 void ICM20948::getAccel(AccelData* out)
@@ -238,7 +251,7 @@ void ICM20948::calibrateAccelGyro(calData* cal)
 	delay(200);
 
 	// 250 dps and 2g for maximum sensitivity
-	setGyroODR(1100);
+	setGyroODR(1125);
 	setGyroRange(250);
 	setGyroLPF(197);
 	setAccelODR(1125);
@@ -335,13 +348,16 @@ void ICM20948::calibrateMag(calData* cal)
 	cal->valid = true;
 }
 
+// Gyro and accel both run from a 1125 Hz base (datasheet table 16; the GYRO_SMPLRT_DIV text says 1.1 kHz, but
+// the chip gives the same rate as the accel for the same divider), so equal requests get equal dividers.
 int ICM20948::setGyroODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
-	uint8_t div = (uint8_t)constrain(1100 / odr_hz - 1, 0, 255);
+	uint8_t div = (uint8_t)constrain(1125 / odr_hz - 1, 0, 255);
 	selectBank(2);
 	writeByteI2C(wire, IMUAddress, ICM20948_GYRO_SMPLRT_DIV, div);
 	selectBank(0);
-	currentGyroODR = 1100 / ((int)div + 1);
+	gyroDiv = div;
+	currentGyroODR = 1125 / ((int)div + 1);
 	return currentGyroODR;
 }
 
@@ -352,6 +368,8 @@ int ICM20948::setAccelODR(int odr_hz) {
 	writeByteI2C(wire, IMUAddress, ICM20948_ACCEL_SMPLRT_DIV_1, (uint8_t)(div >> 8));
 	writeByteI2C(wire, IMUAddress, ICM20948_ACCEL_SMPLRT_DIV_2, (uint8_t)(div & 0xFF));
 	selectBank(0);
+	accelDiv = div;
+	accelPeriodUs = ((uint32_t)div + 1) * 1000000UL / 1125;
 	currentAccelODR = 1125 / ((int)div + 1);
 	return currentAccelODR;
 }
@@ -404,16 +422,28 @@ int ICM20948::setAccelLPF(int lpf_hz) {
 	return actual;
 }
 
+// I2C master rate (1.1 kHz / 2^n) for each mode: the slowest that still reads every sample. The master polls the
+// AK09916 at this rate even while the gyro runs, and the AK09916 discards any measurement that finishes while it is
+// being read; at the default 1.1 kHz that loses about a fifth of the samples.
+static const uint8_t ICM20948_MAG_MST_ODR[] = {6, 5, 4, 3};	// 17.2, 34.4, 68.8, 137.5 Hz
+
 int ICM20948::setMagODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
 	if (!magInitialized) return -1;
 	int actual = nearestHigherODR(ICM20948_MAG_ODR_TABLE, 4, odr_hz);
 	int idx = 0;
 	while (ICM20948_MAG_ODR_TABLE[idx] != actual) idx++;
+	// SLV4 transfers also run at the master rate: go full speed for the mode change
+	selectBank(3);
+	writeByteI2C(wire, IMUAddress, ICM20948_I2C_MST_ODR_CONFIG, 0);
+	selectBank(0);
 	writeAK(AK09916_CNTL2, 0x00); // power down before mode change
 	delay(10);
 	writeAK(AK09916_CNTL2, ICM20948_MAG_ODR_MODE[idx]);
 	delay(10);
+	selectBank(3);
+	writeByteI2C(wire, IMUAddress, ICM20948_I2C_MST_ODR_CONFIG, ICM20948_MAG_MST_ODR[idx]);
+	selectBank(0);
 	currentMagODR = actual;
 	return actual;
 }
