@@ -16,6 +16,7 @@ int QMC5883L::init(calData cal, uint8_t address)
 	delay(100);
 	//start up sensor, 200hz ODR, 512 OSR, 8G, Continuous mode.
 	writeByteI2C(wire, IMUAddress, QMC5883L_CTRL, 0x1D);
+	currentMagODR = 200;
 	return 0;
 }
 

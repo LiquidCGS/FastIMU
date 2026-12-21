@@ -11,6 +11,7 @@
 #define NUM_IMUS 47
 
 bool errorflag;
+uint8_t errorAddress;   //address that was being read when errorflag was set
 
 typedef struct IMU {
   uint8_t Address1;
@@ -110,9 +111,9 @@ void loop() {
   {
     IMU imu = getIMU(i);
 #ifdef WIRE_HAS_TIMEOUT
-    if (errorflag || Wire.getWireTimeoutFlag()) {
+    if (errorflag) {
       Serial.print(F("Error while reading address 0x"));
-      Serial.print(imu.Address1, HEX);
+      Serial.print(errorAddress, HEX);
       Serial.print(F(": "));
       if (Wire.getWireTimeoutFlag()) {
         Serial.println(F("I2C bus timed out. (Bad IMU? check wiring.)"));
@@ -171,20 +172,28 @@ void loop() {
   delay(1000);
 }
 
+void setError(uint8_t address)
+{
+  if (!errorflag) errorAddress = address;
+  errorflag = true;
+}
+
 uint8_t readByte(uint8_t address, uint8_t subAddress)
 {
   uint8_t data;                            // `data` will store the register data
   Wire.beginTransmission(address);         // Initialize the Tx buffer
   Wire.write(subAddress);                  // Put slave register address in Tx buffer
   int i = Wire.endTransmission(false);     // Send the Tx buffer, but send a restart to keep connection alive
-  if (i == 5) {
+  if (i == 4 || i == 5) {                  // bus error or timeout. 2 and 3 only mean that there's no such device
+    setError(address);
     return 0;
-    errorflag = true;
   }
   i = Wire.requestFrom(address, (uint8_t) 1, true); // Read one byte from slave register address
-  if (i == 0) {
+#ifdef WIRE_HAS_TIMEOUT
+  if (Wire.getWireTimeoutFlag()) setError(address);
+#endif
+  if (i == 0) {                            // no answer: nothing at this address
     return 0;
-    errorflag = true;
   }
   if (Wire.available()) {
     data = Wire.read();                      // Fill Rx buffer with result

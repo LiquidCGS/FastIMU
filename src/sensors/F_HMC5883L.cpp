@@ -11,6 +11,7 @@ int HMC5883L::init(calData cal, uint8_t address)
 	loadCalibration(calibration, cal);
 	// setup sensor. 75hz odr, normal mode, 8 samples
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGA, 0x78);
+	currentMagODR = 75;
 	delay(1);
 	// gain GN=111: +-8.1 Ga (+-810 uT), 230 LSB/Gauss
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGB, 0xE0);
@@ -57,6 +58,7 @@ void HMC5883L::calibrateMag(calData* cal)
 {
 	// setup sensor. 75hz odr, normal mode, 8 samples
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGA, 0x78);
+	currentMagODR = 75;
 	delay(1);
 	// gain GN=111: +-8.1 Ga (+-810 uT), 230 LSB/Gauss
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGB, 0xE0);

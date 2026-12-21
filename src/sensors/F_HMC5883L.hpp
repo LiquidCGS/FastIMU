@@ -69,7 +69,7 @@ public:
 		return "HMC5883L";
 	}
 	String IMUManufacturer() override {
-		return "Bosch";
+		return "Honeywell";
 	}
 
 private:

@@ -85,7 +85,7 @@ creates a hybrid `MPU6050` and `QMC5883L` IMU object that behaves as a single IM
 
 * ```setGyroRange``` Takes in an integer with the dps range wanted, (for example 2000 for ±2000dps), returns 0 if successful, returns -1 if the input range is not valid.
 
-* ```setAccelRange``` Takes in an integer with the dps range wanted, (for example 8 for ±8g), returns 0 if successful, returns -1 if the input range is not valid.
+* ```setAccelRange``` Takes in an integer with the g range wanted, (for example 8 for ±8g), returns 0 if successful, returns -1 if the input range is not valid.
 
 * ```setIMUGeometry``` Takes in an integer with the wanted geometry index, rotates IMU measurements to match vr headset IMU mount. (see chart below).
 
@@ -111,7 +111,7 @@ creates a hybrid `MPU6050` and `QMC5883L` IMU object that behaves as a single IM
 
 * ```calibrateAccelGyro``` Takes in a pointer to calibration data and runs a Accelerometer and Gyroscope calibration, storing the new accelerometer and gyroscope calibration data in it. the IMU should be kept completely still and level during this.
 
-* ```calibrateMag``` Takes in a pointer to Calibration data and runs a Accelerometer and Gyroscope calibration, storing the new accelerometer and gyroscope calibration data in it. the IMU should be moved in a figure eight pattern while calibrating, calibration takes around 15 seconds.
+* ```calibrateMag``` Takes in a pointer to calibration data and runs a Magnetometer calibration, storing the new magnetometer calibration data in it. the IMU should be moved in a figure eight pattern while calibrating, calibration takes around 15 seconds.
 
 * ```hasMagnetometer``` Returns true if the IMU has a magnetometer.
 

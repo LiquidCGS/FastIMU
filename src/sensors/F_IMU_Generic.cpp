@@ -64,6 +64,7 @@ int IMU_Generic::initMagnetometer()
 	// set Mscale bit 4 to 1 (0) to enable 16 (14) bit resolution in CNTL register,
 	// and enable continuous mode data acquisition Mmode (bits [3:0]), 0010 for 8 Hz and 0110 for 100 Hz sample rates
 	writeByteI2C(wire, AK8963_ADDRESS, AK8963_CNTL, (uint8_t)1 << 4 | 0x06); // Set magnetometer data resolution and sample ODR
+	currentMagODR = 100;
 	delay(10);
 	return 0;
 }
