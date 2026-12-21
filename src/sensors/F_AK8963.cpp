@@ -6,17 +6,7 @@ int AK8963::init(calData cal, uint8_t address)
 	//initialize address variable and calibration data.
 	IMUAddress = address;
 
-	if (cal.valid == false) 
-	{
-		calibration = { 0 };
-		calibration.magScale[0] = 1.f;
-		calibration.magScale[1] = 1.f;
-		calibration.magScale[2] = 1.f;
-	}
-	else
-	{
-		calibration = cal;
-	}
+	loadCalibration(calibration, cal);
 
 	if (!(readByteI2C(wire, AK8963_ADDRESS, AK8963_WHO_AM_I) == AK8963_WHOAMI_DEFAULT_VALUE)) {
 		return -1;

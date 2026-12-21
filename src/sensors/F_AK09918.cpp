@@ -3,17 +3,7 @@
 
 int AK09918::init(calData cal, uint8_t address)
 {
-	if (cal.valid == false) 
-	{
-		calibration = { 0 };
-		calibration.magScale[0] = 1.f;
-		calibration.magScale[1] = 1.f;
-		calibration.magScale[2] = 1.f;
-	}
-	else
-	{
-		calibration = cal;
-	}
+	loadCalibration(calibration, cal);
 
 	uint8_t wai[2];
 	// Check wai for correct device
@@ -22,7 +12,12 @@ int AK09918::init(calData cal, uint8_t address)
         return -1; // Failure
     }
 
-	writeByteI2C(wire, AK09918_ADDRESS, AK09918_CNTL2, AK09918_NORMAL); // Enter Fuse ROM access mode
+	// Start in single-shot mode, also when an earlier setMagODR() left the chip in a continuous one: mode changes
+	// go through power-down, and update() only triggers measurements while currentMagODR is 0.
+	writeByteI2C(wire, AK09918_ADDRESS, AK09918_CNTL2, AK09918_POWER_DOWN);
+	delay(1);
+	writeByteI2C(wire, AK09918_ADDRESS, AK09918_CNTL2, AK09918_NORMAL);
+	currentMagODR = 0;
 	delay(10);
 
 	return 0;

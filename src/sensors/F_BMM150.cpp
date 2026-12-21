@@ -3,14 +3,7 @@
 int BMM150::init(calData cal, uint8_t address)
 {
 	IMUAddress = address;
-	if (cal.valid == false) {
-		calibration = { 0 };
-		calibration.magScale[0] = 1.f;
-		calibration.magScale[1] = 1.f;
-		calibration.magScale[2] = 1.f;
-	} else {
-		calibration = cal;
-	}
+	loadCalibration(calibration, cal);
 
 	// Enter suspend mode, then power on
 	writeByteI2C(wire, IMUAddress, BMM150_PWR, 0x00);

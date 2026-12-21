@@ -95,6 +95,15 @@ public:
 		return "Unknown";
 	}
 
+	// Calibration to use for `cal`: no biases if it isn't valid, and a mag scale of 1 for any axis that has none.
+	// calibrateAccelGyro() alone makes a calData valid with magScale still 0, which would zero the magnetometer.
+	static void loadCalibration(calData& out, const calData& cal) {
+		if (cal.valid) out = cal;
+		else out = { 0 };
+		for (int i = 0; i < 3; i++)
+			if (out.magScale[i] == 0.f) out.magScale[i] = 1.f;
+	}
+
 	static int nearestHigherODR(const int* table, int count, int requested) {
 		for (int i = 0; i < count; i++)
 			if (table[i] >= requested) return table[i];

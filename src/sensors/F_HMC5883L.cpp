@@ -8,17 +8,7 @@ int HMC5883L::init(calData cal, uint8_t address)
 		return -1;
 	}
 	//load cal
-	if (cal.valid == false) 
-	{
-		calibration = { 0 };
-		calibration.magScale[0] = 1.f;
-		calibration.magScale[1] = 1.f;
-		calibration.magScale[2] = 1.f;
-	}
-	else
-	{
-		calibration = cal;
-	}
+	loadCalibration(calibration, cal);
 	// setup sensor. 75hz odr, normal mode, 8 samples
 	writeByteI2C(wire, IMUAddress, HMC5883L_CFGA, 0x78);
 	delay(1);

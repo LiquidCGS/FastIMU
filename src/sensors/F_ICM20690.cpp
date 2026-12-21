@@ -130,24 +130,24 @@ int ICM20690::setGyroRange(int range) {
 	uint8_t c;
 	if (range == 2000) {
 		gRes = 2000.f / 32768.f;			//ares value for full range (2000dps) readings
-		c = 0x03 << 3;
+		c = 0x03 << 2;
 	}
 	else if (range == 1000) {
 		gRes = 1000.f / 32768.f;			//ares value for range (1000dps) readings
-		c = 0x02 << 3;
+		c = 0x02 << 2;
 	}
 	else if (range == 500) {
 		gRes = 500.f / 32768.f;			//ares value for range (500dps) readings
-		c = 0x01 << 3;
+		c = 0x01 << 2;
 	}
 	else if (range == 250) {
 		gRes = 250.f / 32768.f;			//ares value for range (250dps) readings
-		c = 0x00 << 3;
+		c = 0x00 << 2;
 	}
 	else {
 		return -1;
 	}
-	rmwByteI2C(wire, IMUAddress, ICM20690_GYRO_CONFIG, 0x18, c);
+	rmwByteI2C(wire, IMUAddress, ICM20690_GYRO_CONFIG, 0x1C, c);	// FS_SEL is 3 bits here (4:2), unlike the MPU6500 (4:3)
 	return 0;
 }
 

@@ -129,8 +129,8 @@
 #define MPU6515_FIFO_COUNTH      0x72
 #define MPU6515_FIFO_COUNTL      0x73
 #define MPU6515_FIFO_R_W         0x74
-#define MPU6515_WHO_AM_I_MPU6515 0x74 // Should return 0x70
-#define MPU6515_WHOAMI_DEFAULT_VALUE 0x70
+#define MPU6515_WHO_AM_I_MPU6515 0x75 // Should return 0x74
+#define MPU6515_WHOAMI_DEFAULT_VALUE 0x74
 #define MPU6515_XA_OFFSET_H      0x77
 #define MPU6515_XA_OFFSET_L      0x78
 #define MPU6515_YA_OFFSET_H      0x7A

@@ -19,17 +19,7 @@ int BMX055::init(calData cal, uint8_t address)
 		return -1;
 	}
 
-	if (cal.valid == false)
-	{
-		calibration = { 0 };
-		calibration.magScale[0] = 1.f;
-		calibration.magScale[1] = 1.f;
-		calibration.magScale[2] = 1.f;
-	}
-	else
-	{
-		calibration = cal;
-	}
+	loadCalibration(calibration, cal);
 
 	if (!(readByteI2C(wire, AccelAddress, BMX055_ACCD_CHIPID) == BMX055_ACCEL_ID)) {
 		return -2;
@@ -127,7 +117,18 @@ void BMX055::update()
 		gyro.gyroZ = applyGeo(gm[2], gArr);
 	}
 
-	mag.update();	// only changes the mag output when the BMM150 reports new data
+	// The BMM150 driver gives (raw x, -raw y, -raw z). In this package the die sits turned: accel x = -raw y,
+	// accel y = raw x, accel z = raw z (BMX055 datasheet, figure 41).
+	mag.update();
+	MagData m;
+	mag.getMag(&m);
+	if (m.timestamp != magData.timestamp) {
+		float mArr[3] = { m.magY, m.magX, -m.magZ };
+		magData.magX = applyGeo(gm[0], mArr);
+		magData.magY = applyGeo(gm[1], mArr);
+		magData.magZ = applyGeo(gm[2], mArr);
+		magData.timestamp = m.timestamp;
+	}
 }
 
 void BMX055::getAccel(AccelData* out) 
@@ -140,7 +141,7 @@ void BMX055::getGyro(GyroData* out)
 }
 void BMX055::getMag(MagData* out)
 {
-	mag.getMag(out);
+	memcpy(out, &magData, sizeof(magData));
 }
 
 int BMX055::setAccelRange(int range) {

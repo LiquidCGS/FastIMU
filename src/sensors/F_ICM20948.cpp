@@ -4,17 +4,7 @@ int ICM20948::init(calData cal, uint8_t address)
 {
 	IMUAddress = address;
 
-	if (cal.valid == false)
-	{
-		calibration = { 0 };
-		calibration.magScale[0] = 1.f;
-		calibration.magScale[1] = 1.f;
-		calibration.magScale[2] = 1.f;
-	}
-	else
-	{
-		calibration = cal;
-	}
+	loadCalibration(calibration, cal);
 
 	selectBank(0);
 	if (readByteI2C(wire, IMUAddress, ICM20948_WHO_AM_I) != ICM20948_WHOAMI_DEFAULT_VALUE) {

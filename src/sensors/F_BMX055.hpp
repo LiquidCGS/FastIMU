@@ -81,8 +81,7 @@ public:
 	int setAccelRange(int range) override;
 	int setIMUGeometry(int index) override
 	{
-		if (index < 0 || index > 7) return -1;
-		mag.setIMUGeometry(index);
+		if (index < 0 || index > 7) return -1;	// applied to the mag in update(), after turning it into the accel's frame
 		geometryIndex = index;
 		return 0;
 	};
@@ -133,6 +132,7 @@ private:
 	float temperature = 0.f;
 	AccelData accel = { 0 };
 	GyroData gyro = { 0 };
+	MagData magData = { 0 };
 	int16_t prevRawGyro[3] = { 0 };		//last raw gyro sample, used to detect new gyro data
 
 	BMM150 mag;							//magnetometer die, handled by the BMM150 driver (trim compensation, uT output)

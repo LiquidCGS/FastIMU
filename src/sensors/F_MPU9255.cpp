@@ -7,17 +7,7 @@ int MPU9255::init(calData cal, uint8_t address)
 	//initialize address variable and calibration data.
 	IMUAddress = address;
 
-	if (cal.valid == false) 
-	{
-		calibration = { 0 };
-		calibration.magScale[0] = 1.f;
-		calibration.magScale[1] = 1.f;
-		calibration.magScale[2] = 1.f;
-	}
-	else
-	{
-		calibration = cal;
-	}
+	loadCalibration(calibration, cal);
 
 	if (!(readByteI2C(wire, IMUAddress, MPU9255_WHO_AM_I_MPU9255) == MPU9255_WHOAMI_DEFAULT_VALUE)) {
 		return -1;

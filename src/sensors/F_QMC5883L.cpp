@@ -8,17 +8,7 @@ int QMC5883L::init(calData cal, uint8_t address)
 		return -1;
 	}
 	//load cal
-	if (cal.valid == false) 
-	{
-		calibration = { 0 };
-		calibration.magScale[0] = 1.f;
-		calibration.magScale[1] = 1.f;
-		calibration.magScale[2] = 1.f;
-	}
-	else
-	{
-		calibration = cal;
-	}
+	loadCalibration(calibration, cal);
 	// Reset sensor.
 	writeByteI2C(wire, IMUAddress, QMC5883L_RESET1, 0x80);
 	delay(100);
