@@ -75,10 +75,10 @@ void ICM20948::update()
 	bool accelDue = accelDiv < gyroDiv && (uint32_t)(micros() - lastAccelSample) >= accelPeriodUs - accelPeriodUs / 4;
 	if (!gyroReady && !accelDue) { return; }
 
-	// Read 21 bytes: ACCEL(6) + GYRO(6) + TEMP(2) + EXT_SLV_SENS_DATA(7: ST1 + HXL..HZH)
-	// rawData[14] = AK09916 ST1 (bit 0 = DRDY), rawData[15..20] = HXL..HZH
-	uint8_t rawData[21] = {0};
-	readBytesI2C(wire, IMUAddress, ICM20948_ACCEL_XOUT_H, 21, &rawData[0]);
+	// Read 23 bytes: ACCEL(6) + GYRO(6) + TEMP(2) + EXT_SLV_SENS_DATA(9: ST1 + HXL..HZH + TMPS + ST2)
+	// rawData[14] = AK09916 ST1 (bit 0 = DRDY), rawData[15..20] = HXL..HZH, rawData[22] = ST2 (bit 3 = HOFL)
+	uint8_t rawData[23] = {0};
+	readBytesI2C(wire, IMUAddress, ICM20948_ACCEL_XOUT_H, 23, &rawData[0]);
 
 	uint32_t now = micros();
 	if (gyroReady) gyro.timestamp = now;
@@ -119,8 +119,8 @@ void ICM20948::update()
 
 	const int8_t* gm = GEO_MAP[geometryIndex];
 
-	// Detect new AK09916 data by comparing raw bytes rather than ST1.DRDY.
-	if (magInitialized) {
+	// Detect new AK09916 data by comparing raw bytes rather than ST1.DRDY. Overflowed samples (HOFL) are skipped.
+	if (magInitialized && !(rawData[22] & 0x08)) {
 		int16_t mc[3];
 		mc[0] = (int16_t)((rawData[16] << 8) | rawData[15]);
 		mc[1] = (int16_t)((rawData[18] << 8) | rawData[17]);
@@ -303,14 +303,14 @@ void ICM20948::calibrateMag(calData* cal)
 
 	// ~15 seconds at 100 Hz
 	for (uint16_t ii = 0; ii < 1500; ii++) {
-		uint8_t rawData[7] = {0};
+		uint8_t rawData[9] = {0};
 		// SLV0 burst-reads the AK09916 starting at ST1, so EXT_SLV_SENS_DATA_00 holds ST1 and
-		// HXL..HZH (little-endian) follow in 01..06 -- the same layout update() uses.
-		readBytesI2C(wire, IMUAddress, ICM20948_EXT_SLV_SENS_DATA_00, 7, rawData);
+		// HXL..HZH (little-endian) follow in 01..06 and ST2 in 08 -- the same layout update() uses.
+		readBytesI2C(wire, IMUAddress, ICM20948_EXT_SLV_SENS_DATA_00, 9, rawData);
 		mag_temp[0] = (int16_t)((rawData[2] << 8) | rawData[1]);
 		mag_temp[1] = (int16_t)((rawData[4] << 8) | rawData[3]);
 		mag_temp[2] = (int16_t)((rawData[6] << 8) | rawData[5]);
-		for (int jj = 0; jj < 3; jj++) {
+		for (int jj = 0; jj < 3 && !(rawData[8] & 0x08); jj++) {	// skip overflowed samples (ST2 HOFL)
 			if (mag_temp[jj] > mag_max[jj]) mag_max[jj] = mag_temp[jj];
 			if (mag_temp[jj] < mag_min[jj]) mag_min[jj] = mag_temp[jj];
 		}

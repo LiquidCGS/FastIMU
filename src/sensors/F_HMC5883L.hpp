@@ -26,6 +26,7 @@
 #define HMC5883L_IDC		0x0C
 
 #define HMC5883L_WHOAMI_VALUE	0x33
+#define HMC5883L_OVERFLOW	(-4096)		// output of an axis whose measurement over- or underflowed the ADC
 #define HMC5883L_DEFAULT_ADDRESS 0x1E
 
 class HMC5883L : public IMUBase {

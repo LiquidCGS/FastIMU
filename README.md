@@ -48,6 +48,8 @@ IMU_HYBRID<MPU6050, QMC5883L> IMU(Wire);
 
 creates a hybrid `MPU6050` and `QMC5883L` IMU object that behaves as a single IMU, that returns accel and gyro values from the `MPU6050` and magnetometer values from the `QMC5883L` respectively
 
+`init` takes the IMU's address as its second argument and the magnetometer's as its third, both are optional and use the default address of each sensor if left out (or if set to 0).
+
 ### Planned:
 * BNO080 (probably soonish)
 * GY-85

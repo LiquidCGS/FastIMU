@@ -41,6 +41,12 @@ Madgwick::Madgwick() {
 	now = micros();
 }
 
+// Set the filter gain and start timing from here, so the next update doesn't integrate over the time before it
+void Madgwick::begin(float confBeta) {
+	beta = confBeta;
+	last_update = micros();
+}
+
 //-------------------------------------------------------------------------------------------
 // Steps shared by both algorithms (kept in one place: written out twice they cost over 1 KB of flash)
 

@@ -29,13 +29,11 @@ void AK09918::update() {
 		int16_t magCount[3] = { 0, 0, 0 };                           // Stores the 16-bit signed magnetometer sensor output
 		uint8_t rawData[8];                                          // x/y/z gyro register data, ST2 register stored here, must read ST2 at end of data acquisition
 		readBytesI2C(wire, AK09918_ADDRESS, AK09918_HXL, 8, &rawData[0]);    // Read the six raw data and ST2 registers sequentially into data array
+		if (rawData[7] & AK09918_HOFL_BIT) return;	// ST2: magnetic sensor overflow, not a real sample: keep the last one
 		mag.timestamp = micros();
-		uint8_t c = rawData[7];                                      // End data read by reading ST2 register
-		if (!(c & AK09918_HOFL_BIT)) {                                           // Check if magnetic sensor overflow set, if not then report data
-			magCount[0] = ((int16_t)rawData[1] << 8) | rawData[0];   // Turn the MSB and LSB into a signed 16-bit value
-			magCount[1] = ((int16_t)rawData[3] << 8) | rawData[2];   // Data stored as little Endian
-			magCount[2] = ((int16_t)rawData[5] << 8) | rawData[4];
-		}
+		magCount[0] = ((int16_t)rawData[1] << 8) | rawData[0];   // Turn the MSB and LSB into a signed 16-bit value
+		magCount[1] = ((int16_t)rawData[3] << 8) | rawData[2];   // Data stored as little Endian
+		magCount[2] = ((int16_t)rawData[5] << 8) | rawData[4];
 		
 		float mx, my, mz;
 
@@ -117,11 +115,11 @@ void AK09918::calibrateMag(calData* cal)
 				mag_temp[0] = ((int16_t)rawData[1] << 8) | rawData[0];  // Turn the MSB and LSB into a signed 16-bit value
 				mag_temp[1] = ((int16_t)rawData[3] << 8) | rawData[2];  // Data stored as little Endian
 				mag_temp[2] = ((int16_t)rawData[5] << 8) | rawData[4];
-			}
-			for (int jj = 0; jj < 3; jj++)
-			{
-				if (mag_temp[jj] > mag_max[jj]) mag_max[jj] = mag_temp[jj];
-				if (mag_temp[jj] < mag_min[jj]) mag_min[jj] = mag_temp[jj];
+				for (int jj = 0; jj < 3; jj++)
+				{
+					if (mag_temp[jj] > mag_max[jj]) mag_max[jj] = mag_temp[jj];
+					if (mag_temp[jj] < mag_min[jj]) mag_min[jj] = mag_temp[jj];
+				}
 			}
 		}
 	}

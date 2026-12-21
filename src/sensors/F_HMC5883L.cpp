@@ -29,12 +29,11 @@ void HMC5883L::update()
 	int16_t magCount[3] = { 0, 0, 0 };
 	readBytesI2C(wire, IMUAddress, HMC5883L_X_MSB, 6, &rawData[0]);
 
-	mag.timestamp = micros();
-
 	magCount[0] = ((int16_t)rawData[0] << 8) | rawData[1];   // Turn the MSB and LSB into a signed 16-bit value
 	magCount[1] = ((int16_t)rawData[2] << 8) | rawData[3];  
 	magCount[2] = ((int16_t)rawData[4] << 8) | rawData[5];
-
+	if (magCount[0] == HMC5883L_OVERFLOW || magCount[1] == HMC5883L_OVERFLOW || magCount[2] == HMC5883L_OVERFLOW) return;	// not a real sample: keep the last one
+	mag.timestamp = micros();
 
 	// Calculate the mag value
 	float mx, my, mz;
@@ -81,7 +80,8 @@ void HMC5883L::calibrateMag(calData* cal)
 			mag_temp[0] = ((int16_t)rawData[0] << 8) | rawData[1];  // Turn the MSB and LSB into a signed 16-bit value
 			mag_temp[2] = ((int16_t)rawData[2] << 8) | rawData[3];  // Data stored as little Endian
 			mag_temp[1] = ((int16_t)rawData[4] << 8) | rawData[5];
-			for (int jj = 0; jj < 3; jj++)
+			bool overflow = mag_temp[0] == HMC5883L_OVERFLOW || mag_temp[1] == HMC5883L_OVERFLOW || mag_temp[2] == HMC5883L_OVERFLOW;
+			for (int jj = 0; jj < 3 && !overflow; jj++)
 			{
 				if (mag_temp[jj] > mag_max[jj]) mag_max[jj] = mag_temp[jj];
 				if (mag_temp[jj] < mag_min[jj]) mag_min[jj] = mag_temp[jj];

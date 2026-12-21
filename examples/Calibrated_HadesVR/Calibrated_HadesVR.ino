@@ -16,7 +16,7 @@ AccelData IMUAccel;    //Sensor data
 GyroData IMUGyro;
 MagData IMUMag;
 
-struct HMDRAWPacket
+struct __attribute__((packed)) HMDRAWPacket
 {
   uint8_t  PacketID;
 
@@ -34,8 +34,9 @@ struct HMDRAWPacket
 
   uint16_t HMDData;
 
-  uint8_t Padding[30];
+  uint8_t Padding[42];
 };
+static_assert(sizeof(HMDRAWPacket) == 63, "has to match the size of the HID report");
 static HMDRAWPacket HMDRawData;
 
 bool flag;
@@ -83,6 +84,11 @@ void setup() {
     }
   }
   HMDRawData.PacketID = 3;
+}
+
+//Values past what the packet can hold are capped, instead of wrapping around to the opposite sign.
+int16_t toInt16(float value) {
+  return (int16_t)constrain(value, -32768.f, 32767.f);
 }
 
 void loop() {
@@ -149,9 +155,9 @@ void loop() {
   if (IMU.hasMagnetometer()) {
     IMU.getMag(&IMUMag);
     // Mag data is in uT;
-    HMDRawData.MagX = (short)(IMUMag.magX * 50);
-    HMDRawData.MagY = (short)(IMUMag.magY * 50);
-    HMDRawData.MagZ = (short)(IMUMag.magZ * 50);
+    HMDRawData.MagX = toInt16(IMUMag.magX * 50);
+    HMDRawData.MagY = toInt16(IMUMag.magY * 50);
+    HMDRawData.MagZ = toInt16(IMUMag.magZ * 50);
   }
   else {
     IMUMag.magX = 0;
@@ -159,13 +165,13 @@ void loop() {
 	IMUMag.magZ = 0;
   }
   
-  HMDRawData.AccX = (short)(IMUAccel.accelX * 2048);
-  HMDRawData.AccY = (short)(IMUAccel.accelY * 2048);
-  HMDRawData.AccZ = (short)(IMUAccel.accelZ * 2048);
+  HMDRawData.AccX = toInt16(IMUAccel.accelX * 2048);
+  HMDRawData.AccY = toInt16(IMUAccel.accelY * 2048);
+  HMDRawData.AccZ = toInt16(IMUAccel.accelZ * 2048);
 
-  HMDRawData.GyroX = (short)(IMUGyro.gyroX * 16);
-  HMDRawData.GyroY = (short)(IMUGyro.gyroY * 16);
-  HMDRawData.GyroZ = (short)(IMUGyro.gyroZ * 16);
+  HMDRawData.GyroX = toInt16(IMUGyro.gyroX * 16);
+  HMDRawData.GyroY = toInt16(IMUGyro.gyroY * 16);
+  HMDRawData.GyroZ = toInt16(IMUGyro.gyroZ * 16);
 	
-  HID().SendReport(1, &HMDRawData, 63);
+  HID().SendReport(1, &HMDRawData, sizeof(HMDRawData));
 }

@@ -105,8 +105,6 @@ void BMM150::update()
 	if (memcmp(rawData, lastRaw, sizeof(lastRaw)) == 0) return;
 	memcpy(lastRaw, rawData, sizeof(lastRaw));
 
-	mag.timestamp = micros();
-
 	// X and Y: 13-bit signed (sign-extend from bit 12)
 	int16_t rawX = (int16_t)(((int16_t)(int8_t)rawData[1]) * 32) | (rawData[0] >> 3);
 	int16_t rawY = (int16_t)(((int16_t)(int8_t)rawData[3]) * 32) | (rawData[2] >> 3);
@@ -118,6 +116,8 @@ void BMM150::update()
 	uint16_t rhall = (uint16_t)(((uint16_t)rawData[7] << 6) | (rawData[6] >> 2));
 
 	if (rhall == 0) return;
+	if (rawX == BMM150_OVF_XY || rawY == BMM150_OVF_XY || rawZ == BMM150_OVF_Z) return;	// an axis overflowed: keep the last sample
+	mag.timestamp = micros();
 
 	float mx = (compensateX(rawX, rhall) - calibration.magBias[0]) * calibration.magScale[0];
 	float my = (compensateY(rawY, rhall) - calibration.magBias[1]) * calibration.magScale[1];
@@ -151,7 +151,7 @@ void BMM150::calibrateMag(calData* cal)
 			int16_t rawY = (int16_t)(((int16_t)(int8_t)rawData[3]) * 32) | (rawData[2] >> 3);
 			int16_t rawZ = (int16_t)(((int16_t)(int8_t)rawData[5]) * 128) | (rawData[4] >> 1);
 			uint16_t rhall = (uint16_t)(((uint16_t)rawData[7] << 6) | (rawData[6] >> 2));
-			if (rhall == 0) { delay(35); continue; }
+			if (rhall == 0 || rawX == BMM150_OVF_XY || rawY == BMM150_OVF_XY || rawZ == BMM150_OVF_Z) { delay(35); continue; }
 
 			float v[3];
 			v[0] = compensateX(rawX, rhall);

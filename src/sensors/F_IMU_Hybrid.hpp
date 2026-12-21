@@ -11,7 +11,7 @@ public:
 	explicit IMU_HYBRID(TwoWire& wire = Wire);
 	~IMU_HYBRID();
 
-	int init(calData cal, uint8_t address = 0x00);
+	int init(calData cal, uint8_t address = 0x00, uint8_t magAddress = 0x00);	// 0x00: the driver's own default address
 	void update();
 	void getAccel(AccelData* out);
 	void getGyro(GyroData* out);
@@ -25,6 +25,10 @@ public:
 	int setGyroODR(int odr_hz);
 	int getAccelODR();
 	int getGyroODR();
+	int setAccelLPF(int lpf_hz);
+	int setGyroLPF(int lpf_hz);
+	int getAccelLPF();
+	int getGyroLPF();
 	int setMagODR(int odr_hz);
 	int getMagODR();
 	void calibrateAccelGyro(calData* cal);
@@ -56,11 +60,11 @@ IMU_HYBRID<IMUType, MAGType>::~IMU_HYBRID() {
 }
 
 template <typename IMUType, typename MAGType>
-int IMU_HYBRID<IMUType, MAGType>::init(calData cal, uint8_t address) {
-	// address is the IMU's address; 0 keeps the IMU driver's own default. The magnetometer uses its default address.
+int IMU_HYBRID<IMUType, MAGType>::init(calData cal, uint8_t address, uint8_t magAddress) {
+	// address is the IMU's and magAddress the magnetometer's; 0 keeps that driver's own default.
 	int e = address ? IMU->init(cal, address) : IMU->init(cal);
 	if (e) return e;
-	e = MAG->init(cal);
+	e = magAddress ? MAG->init(cal, magAddress) : MAG->init(cal);
 	if (e) return -2;
 	return 0;
 }
@@ -132,6 +136,26 @@ int IMU_HYBRID<IMUType, MAGType>::getAccelODR() {
 template <typename IMUType, typename MAGType>
 int IMU_HYBRID<IMUType, MAGType>::getGyroODR() {
 	return IMU->getGyroODR();
+}
+
+template <typename IMUType, typename MAGType>
+int IMU_HYBRID<IMUType, MAGType>::setAccelLPF(int lpf_hz) {
+	return IMU->setAccelLPF(lpf_hz);
+}
+
+template <typename IMUType, typename MAGType>
+int IMU_HYBRID<IMUType, MAGType>::getAccelLPF() {
+	return IMU->getAccelLPF();
+}
+
+template <typename IMUType, typename MAGType>
+int IMU_HYBRID<IMUType, MAGType>::setGyroLPF(int lpf_hz) {
+	return IMU->setGyroLPF(lpf_hz);
+}
+
+template <typename IMUType, typename MAGType>
+int IMU_HYBRID<IMUType, MAGType>::getGyroLPF() {
+	return IMU->getGyroLPF();
 }
 
 template <typename IMUType, typename MAGType>

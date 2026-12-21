@@ -45,7 +45,7 @@ class Madgwick {
     float delta_t = 0; // Used to control display output rate
     Madgwick(void);
     void changeBeta(float newBeta) { beta = newBeta; }
-    void begin(float confBeta) { beta = confBeta; }
+    void begin(float confBeta);
     void update(float gx, float gy, float gz, float ax, float ay, float az, float mx, float my, float mz);
     void updateIMU(float gx, float gy, float gz, float ax, float ay, float az);
 

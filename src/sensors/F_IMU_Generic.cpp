@@ -108,24 +108,23 @@ void IMU_Generic::update() {
 		int16_t magCount[3] = { 0, 0, 0 };                           // Stores the 16-bit signed magnetometer sensor output
 		uint8_t rawData[7];                                          // x/y/z gyro register data, ST2 register stored here, must read ST2 at end of data acquisition
 		readBytesI2C(wire, AK8963_ADDRESS, AK8963_XOUT_L, 7, &rawData[0]);    // Read the six raw data and ST2 registers sequentially into data array
-		mag.timestamp = micros();
-		uint8_t c = rawData[6];                                      // End data read by reading ST2 register
-		if (!(c & 0x08)) {                                           // Check if magnetic sensor overflow set, if not then report data
+		if (!(rawData[6] & 0x08)) {                                  // ST2: skip the sample if the magnetic sensor overflowed
+			mag.timestamp = micros();
 			magCount[0] = ((int16_t)rawData[1] << 8) | rawData[0];   // Turn the MSB and LSB into a signed 16-bit value
 			magCount[1] = ((int16_t)rawData[3] << 8) | rawData[2];   // Data stored as little Endian
 			magCount[2] = ((int16_t)rawData[5] << 8) | rawData[4];
+
+			float mx, my, mz;
+
+			mx = (float)(magCount[1] * mRes * factoryMagCal[1] - calibration.magBias[1]) * calibration.magScale[1];
+			my = (float)(magCount[0] * mRes * factoryMagCal[0] - calibration.magBias[0]) * calibration.magScale[0];  // get actual magnetometer value, this depends on scale being set
+			mz = -(float)(magCount[2] * mRes * factoryMagCal[2] - calibration.magBias[2]) * calibration.magScale[2];
+
+			float mArr[3] = {mx, my, mz};
+			mag.magX = applyGeo(gm[0], mArr);
+			mag.magY = applyGeo(gm[1], mArr);
+			mag.magZ = applyGeo(gm[2], mArr);
 		}
-
-		float mx, my, mz;
-
-		mx = (float)(magCount[1] * mRes * factoryMagCal[1] - calibration.magBias[1]) * calibration.magScale[1];
-		my = (float)(magCount[0] * mRes * factoryMagCal[0] - calibration.magBias[0]) * calibration.magScale[0];  // get actual magnetometer value, this depends on scale being set
-		mz = -(float)(magCount[2] * mRes * factoryMagCal[2] - calibration.magBias[2]) * calibration.magScale[2];
-
-		float mArr[3] = {mx, my, mz};
-		mag.magX = applyGeo(gm[0], mArr);
-		mag.magY = applyGeo(gm[1], mArr);
-		mag.magZ = applyGeo(gm[2], mArr);
 		//    // Apply mag soft iron error compensation
 		//    mx = x * calibration.mag_softiron_matrix[0][0] + y * calibration.mag_softiron_matrix[0][1] + z * calibration.mag_softiron_matrix[0][2];
 		//    my = x * calibration.mag_softiron_matrix[1][0] + y * calibration.mag_softiron_matrix[1][1] + z * calibration.mag_softiron_matrix[1][2];
@@ -403,12 +402,12 @@ void IMU_Generic::calibrateMag(calData* cal)
 				mag_temp[0] = ((int16_t)rawData[1] << 8) | rawData[0];  // Turn the MSB and LSB into a signed 16-bit value
 				mag_temp[1] = ((int16_t)rawData[3] << 8) | rawData[2];  // Data stored as little Endian
 				mag_temp[2] = ((int16_t)rawData[5] << 8) | rawData[4];
+				for (int jj = 0; jj < 3; jj++)
+				{
+					if (mag_temp[jj] > mag_max[jj]) mag_max[jj] = mag_temp[jj];
+					if (mag_temp[jj] < mag_min[jj]) mag_min[jj] = mag_temp[jj];
+				}
 			}
-		}
-		for (int jj = 0; jj < 3; jj++)
-		{
-			if (mag_temp[jj] > mag_max[jj]) mag_max[jj] = mag_temp[jj];
-			if (mag_temp[jj] < mag_min[jj]) mag_min[jj] = mag_temp[jj];
 		}
 		delay(12); // at 100 Hz ODR, new mag data is available every 10 ms
 	}

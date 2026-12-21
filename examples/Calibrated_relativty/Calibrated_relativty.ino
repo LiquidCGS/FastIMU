@@ -57,6 +57,24 @@ float quat[4];
   Adafruit_USBD_HID TinyUSB_HID(_hidReportDescriptor, sizeof(_hidReportDescriptor), HID_ITF_PROTOCOL_NONE, 2, false);
 #endif
 
+//Restarts the filter and settles it on the current orientation, with a high gain.
+//Needed before use, and after any long pause without filter updates (like a calibration).
+void warmUpFilter() {
+  filter.begin(2.f);
+  for (int i = 0; i < 1000; i++) {
+    IMU.update();
+    IMU.getAccel(&IMUAccel);
+    IMU.getGyro(&IMUGyro);
+    if (IMU.hasMagnetometer()) {
+      IMU.getMag(&IMUMag);
+      filter.update(IMUGyro.gyroX, IMUGyro.gyroY, IMUGyro.gyroZ, IMUAccel.accelX, IMUAccel.accelY, IMUAccel.accelZ, IMUMag.magX, IMUMag.magY, IMUMag.magZ);
+    }
+    else {
+      filter.updateIMU(IMUGyro.gyroX, IMUGyro.gyroY, IMUGyro.gyroZ, IMUAccel.accelX, IMUAccel.accelY, IMUAccel.accelZ);
+    }
+  }
+}
+
 void setup() {
   Wire.begin();
   Wire.setClock(400000); //400khz clock
@@ -89,19 +107,7 @@ void setup() {
     }
   }
 
-  filter.begin(2.f);                                                      //warm up filter before use
-  for (int i = 0; i < 1000; i++) {
-    IMU.update();
-    IMU.getAccel(&IMUAccel);
-    IMU.getGyro(&IMUGyro);
-    if (IMU.hasMagnetometer()) {
-      IMU.getMag(&IMUMag);
-      filter.update(IMUGyro.gyroX, IMUGyro.gyroY, IMUGyro.gyroZ, IMUAccel.accelX, IMUAccel.accelY, IMUAccel.accelZ, IMUMag.magX, IMUMag.magY, IMUMag.magZ);
-    }
-    else {
-      filter.updateIMU(IMUGyro.gyroX, IMUGyro.gyroY, IMUGyro.gyroZ, IMUAccel.accelX, IMUAccel.accelY, IMUAccel.accelZ);
-    }
-  }
+  warmUpFilter();
   IMU.setAccelODR(ODR);
   IMU.setGyroODR(ODR);
   IMU.setMagODR(ODR);
@@ -151,6 +157,7 @@ void loop() {
       IMU.setMagODR(ODR);
       IMU.setAccelLPF(LPF);
       IMU.setGyroLPF(LPF);
+      warmUpFilter();
     }
   }
   static uint32_t lastAccelTs = 0;
