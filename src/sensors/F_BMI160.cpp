@@ -287,24 +287,37 @@ int BMI160::setGyroODR(int odr_hz) {
 	return actual;
 }
 
+// 3 dB cutoff in normal filter mode (bwp = 2) at each ODR: datasheet table 12 (accel, X/Y axes) and the table in
+// 2.4.2.1 (gyro). OSR2 (bwp = 1) halves it and OSR4 (bwp = 0) quarters it.
+static const float BMI160_ACCEL_BW_NORMAL[] = {5.06f, 10.12f, 20.25f, 40.5f, 80.f, 162.f, 324.f, 684.f};	// ODR 12.5 .. 1600 Hz
+static const float BMI160_GYRO_BW_NORMAL[] = {10.7f, 20.8f, 39.9f, 74.6f, 136.6f, 254.6f, 523.9f};		// ODR 25 .. 1600 Hz
+
+// Filter mode whose bandwidth at this ODR is nearest lpf_hz: returns bwp (0 = OSR4, 1 = OSR2, 2 = normal).
+static uint8_t BMI160_nearestBwp(float normalBw, int lpf_hz, int* bw_out) {
+	uint8_t best = 0;
+	int bestBw = 0, bestDist = 0x7FFF;
+	for (uint8_t bwp = 0; bwp < 3; bwp++) {
+		int bw = (int)(normalBw / (float)(4 >> bwp) + 0.5f);
+		int d = abs(bw - lpf_hz);
+		if (d < bestDist) { bestDist = d; bestBw = bw; best = bwp; }
+	}
+	*bw_out = bestBw;
+	return best;
+}
+
 int BMI160::setAccelLPF(int lpf_hz) {
 	if (lpf_hz == 0) {
 		rmwByteI2C(wire, IMUAddress, BMI160_ACC_CONF, 0xF0, 0x20);
 		currentAccelLPF = 0;
 		return 0;
 	}
-	static const float factors[] = {0.10f, 0.22f, 0.50f};
-	int best_idx = 0;
-	int best_bw = (int)(factors[0] * currentAccelODR);
-	int best_dist = abs(best_bw - lpf_hz);
-	for (int i = 1; i < 3; i++) {
-		int bw = (int)(factors[i] * currentAccelODR);
-		int d = abs(bw - lpf_hz);
-		if (d < best_dist) { best_dist = d; best_bw = bw; best_idx = i; }
-	}
-	rmwByteI2C(wire, IMUAddress, BMI160_ACC_CONF, 0xF0, (uint8_t)(best_idx << 4));
-	currentAccelLPF = best_bw;
-	return best_bw;
+	int idx = 0;
+	while (idx < 7 && BMI160_ODR_TABLE[idx] != currentAccelODR) idx++;
+	int bw;
+	uint8_t bwp = BMI160_nearestBwp(BMI160_ACCEL_BW_NORMAL[idx], lpf_hz, &bw);
+	rmwByteI2C(wire, IMUAddress, BMI160_ACC_CONF, 0xF0, (uint8_t)(bwp << 4));
+	currentAccelLPF = bw;
+	return bw;
 }
 
 int BMI160::setGyroLPF(int lpf_hz) {
@@ -313,16 +326,11 @@ int BMI160::setGyroLPF(int lpf_hz) {
 		currentGyroLPF = 0;
 		return 0;
 	}
-	static const float factors[] = {0.085f, 0.19f, 0.50f};
-	int best_idx = 0;
-	int best_bw = (int)(factors[0] * currentGyroODR);
-	int best_dist = abs(best_bw - lpf_hz);
-	for (int i = 1; i < 3; i++) {
-		int bw = (int)(factors[i] * currentGyroODR);
-		int d = abs(bw - lpf_hz);
-		if (d < best_dist) { best_dist = d; best_bw = bw; best_idx = i; }
-	}
-	rmwByteI2C(wire, IMUAddress, BMI160_GYR_CONF, 0xF0, (uint8_t)(best_idx << 4));
-	currentGyroLPF = best_bw;
-	return best_bw;
+	int idx = 0;
+	while (idx < 6 && BMI160_GYRO_ODR_TABLE[idx] != currentGyroODR) idx++;
+	int bw;
+	uint8_t bwp = BMI160_nearestBwp(BMI160_GYRO_BW_NORMAL[idx], lpf_hz, &bw);
+	rmwByteI2C(wire, IMUAddress, BMI160_GYR_CONF, 0xF0, (uint8_t)(bwp << 4));
+	currentGyroLPF = bw;
+	return bw;
 }
