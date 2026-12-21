@@ -19,6 +19,7 @@ int QMI8658::init(calData cal, uint8_t address)
 	if (!(readByteI2C(wire, IMUAddress, QMI8658_WHO_AM_I) == QMI8658_WHO_AM_I_DEFAULT_VALUE)) {
 		return -1;
 	}
+	isQMI8658A = readByteI2C(wire, IMUAddress, QMI8658_REVISION_ID) == QMI8658A_REVISION_ID;
 
 	// reset device
 	writeByteI2C(wire, IMUAddress, QMI8658_RESET, 0xFF);	    // Toggle softreset
@@ -33,10 +34,26 @@ int QMI8658::init(calData cal, uint8_t address)
 	setAccelLPF(70);
 	setGyroLPF(70);
 
+	if (isQMI8658A) runCOD();	// gyro X/Y gain calibration; the soft reset above dropped the last one
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, 0x03);	    // Start up accelerometer and gyro, disable sync
 	delay(100);								    	//wait until they're done starting up...
 
 	return 0;
+}
+
+// A sample is new if its ready flag was seen or its data changed. If its flag still turns up on the next read
+// with the data unchanged, it is the sample already counted from the change, not a second one. A read can also
+// straddle a sample (some axes old, some new), so the next read changes again with no new sample behind it;
+// samples cannot come faster than the ODR, so a change within half a sample period of the last one is ignored.
+static bool isNewSample(bool ready, const int16_t* raw, int16_t* last, bool& countedByChange,
+                        uint32_t& lastNew, uint32_t now, int odr) {
+	bool changed = raw[0] != last[0] || raw[1] != last[1] || raw[2] != last[2];
+	last[0] = raw[0]; last[1] = raw[1]; last[2] = raw[2];
+	bool fresh = changed || (ready && !countedByChange);
+	countedByChange = changed && !ready;
+	if (fresh && (uint32_t)(now - lastNew) < 500000UL / (uint32_t)odr) fresh = false;
+	if (fresh) lastNew = now;
+	return fresh;
 }
 
 void QMI8658::update() {
@@ -46,13 +63,13 @@ void QMI8658::update() {
 	if (!accelReady && !gyroReady) return;
 
 	int16_t IMUCount[6];                                          // used to read all 16 bytes at once from the accel/gyro
-	uint8_t rawData[12];                                          // x/y/z accel register data stored here
 
-	readBytesI2C(wire, IMUAddress, QMI8658_AX_L, 12, &rawData[0]);    // Read the 12 raw data registers into data array
-
-	uint32_t now = micros();
-	if (accelReady) accel.timestamp = now;
-	if (gyroReady)  gyro.timestamp  = now;
+	// STATUS0 is not a sticky "unread data" flag on this chip: reading it clears both bits, and a slower
+	// sensor's bit is overwritten at the faster sensor's next sample (on the bench, a 56 Hz accel showed its
+	// flag for only 21 samples/s next to a 4000 Hz gyro). So both sensors are read whenever either flag is set,
+	// and a sensor's sample also counts as new when its data changed: see isNewSample().
+	uint8_t rawData[12];
+	readBytesI2C(wire, IMUAddress, QMI8658_AX_L, 12, &rawData[0]);
 
 	IMUCount[0] = ((int16_t)rawData[1] << 8) | rawData[0];		  // Turn the MSB and LSB into a signed 16-bit value
 	IMUCount[1] = ((int16_t)rawData[3] << 8) | rawData[2];
@@ -60,6 +77,10 @@ void QMI8658::update() {
 	IMUCount[3] = ((int16_t)rawData[7] << 8) | rawData[6];
 	IMUCount[4] = ((int16_t)rawData[9] << 8) | rawData[8];
 	IMUCount[5] = ((int16_t)rawData[11] << 8) | rawData[10];
+
+	uint32_t now = micros();
+	if (isNewSample(accelReady, &IMUCount[0], prevRawAccel, accelCountedByChange, lastNewAccel, now, currentAccelODR)) accel.timestamp = now;
+	if (isNewSample(gyroReady, &IMUCount[3], prevRawGyro, gyroCountedByChange, lastNewGyro, now, currentGyroODR))     gyro.timestamp  = now;
 
 	float ax, ay, az, gx, gy, gz;
 
@@ -178,6 +199,7 @@ void QMI8658::calibrateAccelGyro(calData* cal)
 	setAccelLPF(70);
 	setGyroLPF(70);
 
+	if (isQMI8658A) runCOD();	// gyro X/Y gain calibration; the soft reset above dropped the last one
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, 0x03);	    // Start up accelerometer and gyro, disable sync
 	delay(100);								    	//wait until they're done starting up...
 
@@ -267,6 +289,10 @@ void QMI8658::calibrateAccelGyro(calData* cal)
 // QMI8658 ODR encoding: lower code = higher rate (0x00=8000Hz … 0x07=62Hz).
 static const int QMI8658_ODR_TABLE[] = {62, 125, 250, 500, 1000, 2000, 4000, 8000};
 static const uint8_t QMI8658_ODR_REG[] = {0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x00};
+// QMI8658A datasheet: with accel and gyro both on (the driver always runs both) the real rates are 0.8968x the
+// nominal ones (7174.4, 3587.2, 1793.6, 896.8, 448.4, 224.2, 112.1, 56.05 Hz). The setters keep choosing by nominal
+// rate but report the real one.
+static const int QMI8658A_ODR_REAL[] = {56, 112, 224, 448, 897, 1794, 3587, 7174};
 
 int QMI8658::setAccelODR(int odr_hz) {
 	if (odr_hz <= 0) return -1;
@@ -277,8 +303,8 @@ int QMI8658::setAccelODR(int odr_hz) {
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, 0x00);
 	rmwByteI2C(wire, IMUAddress, QMI8658_CTRL2, 0x0F, QMI8658_ODR_REG[idx]);
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
-	currentAccelODR = actual;
-	return actual;
+	currentAccelODR = isQMI8658A ? QMI8658A_ODR_REAL[idx] : actual;
+	return currentAccelODR;
 }
 
 int QMI8658::setGyroODR(int odr_hz) {
@@ -290,8 +316,8 @@ int QMI8658::setGyroODR(int odr_hz) {
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, 0x00);
 	rmwByteI2C(wire, IMUAddress, QMI8658_CTRL3, 0x0F, QMI8658_ODR_REG[idx]);
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
-	currentGyroODR = actual;
-	return actual;
+	currentGyroODR = isQMI8658A ? QMI8658A_ODR_REAL[idx] : actual;
+	return currentGyroODR;
 }
 
 // CTRL5: gLPF_MODE bits 6:5, gLPF_EN bit 4, aLPF_MODE bits 2:1, aLPF_EN bit 0.
@@ -343,4 +369,21 @@ int QMI8658::setGyroLPF(int lpf_hz) {
 	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, ctrl7);
 	currentGyroLPF = bw;
 	return bw;
+}
+
+// Calibration-On-Demand (QMI8658A datasheet section 14): recalibrates the gyro X and Y gain. The sensors must be
+// off and the device still; it takes about 1.5 s. A soft or power-on reset drops the result, and on failure the
+// chip keeps its default gains. Returns COD_STATUS (0 = success, other bits = failure reasons) or -1 on timeout.
+int QMI8658::runCOD() {
+	writeByteI2C(wire, IMUAddress, QMI8658_CTRL7, 0x00);
+	writeByteI2C(wire, IMUAddress, QMI8658_CTRL9, QMI8658_CTRL_CMD_ON_DEMAND_CALIBRATION);
+	uint32_t t0 = millis();
+	while (!(readByteI2C(wire, IMUAddress, QMI8658_STATUSINT) & 0x80)) {	// CTRL9 CmdDone
+		if (millis() - t0 > 3000) { writeByteI2C(wire, IMUAddress, QMI8658_CTRL9, QMI8658_CTRL_CMD_ACK); return -1; }
+		delay(10);
+	}
+	writeByteI2C(wire, IMUAddress, QMI8658_CTRL9, QMI8658_CTRL_CMD_ACK);
+	t0 = millis();
+	while ((readByteI2C(wire, IMUAddress, QMI8658_STATUSINT) & 0x80) && millis() - t0 < 100) {}
+	return readByteI2C(wire, IMUAddress, QMI8658_COD_STATUS);
 }

@@ -25,6 +25,7 @@ int LSM6DSL::init(calData cal, uint8_t address)
 	// reset device
 	writeByteI2C(wire, IMUAddress, LSM6DSL_CTRL3_C, 0x01);   // Toggle softreset
 	while (!checkReady(IMUAddress, 100));			// wait for reset
+	writeByteI2C(wire, IMUAddress, LSM6DSL_CTRL3_C, 0x44);	// BDU + IF_INC: output registers are not updated in the middle of a read (no half-old, half-new samples)
 	
 	setAccelODR(104);
 	setAccelRange(16);
@@ -41,9 +42,12 @@ void LSM6DSL::update() {
 	if (!accelReady && !gyroReady) return;
 
 	int16_t IMUCount[6];
-	uint8_t rawData[14];
 
-	readBytesI2C(wire, IMUAddress, LSM6DSL_OUT_TEMP_L, 14, &rawData[0]);
+	// Read only the data whose ready flag was set: a sample that arrives after the status read is then
+	// left for the next update(), still flagged, instead of being read without its flag and never counted.
+	// rawData keeps the other sensor's last sample.
+	if (gyroReady) readBytesI2C(wire, IMUAddress, LSM6DSL_OUT_TEMP_L, accelReady ? 14 : 8, &rawData[0]);	// temp, gyro (and accel)
+	else          readBytesI2C(wire, IMUAddress, LSM6DSL_OUTX_L_XL, 6, &rawData[8]);	// accel only
 
 	uint32_t now = micros();
 	if (accelReady) accel.timestamp = now;
@@ -58,14 +62,16 @@ void LSM6DSL::update() {
 
 	float ax, ay, az, gx, gy, gz;
 
+	// Module frame: the chip turned 90 degrees about Z so the header edge matches the other modules.
+	// Accel and gyro must use the same rotation: x = -chipY, y = chipX, z = chipZ.
 	// Calculate the accel value into actual g's per second
-	ay = -((float)IMUCount[3] * aRes - calibration.accelBias[0]);
+	ay = ((float)IMUCount[3] * aRes - calibration.accelBias[0]);
 	ax = -((float)IMUCount[4] * aRes - calibration.accelBias[1]);
 	az = ((float)IMUCount[5] * aRes - calibration.accelBias[2]);
 
 	// Calculate the gyro value into actual degrees per second
 	gy = ((float)IMUCount[0] * gRes - calibration.gyroBias[0]);
-	gx = ((float)IMUCount[1] * gRes - calibration.gyroBias[1]);
+	gx = -((float)IMUCount[1] * gRes - calibration.gyroBias[1]);
 	gz = ((float)IMUCount[2] * gRes - calibration.gyroBias[2]);
 
 	int16_t temp = (int16_t)(((uint16_t)rawData[1] << 8) | rawData[0]);	// cast after combining so the sign bit is kept
@@ -119,19 +125,19 @@ int LSM6DSL::setAccelRange(int range) {
 int LSM6DSL::setGyroRange(int range) {
 	uint8_t c;
 	if (range == 2000) {
-		gRes = 2000.f / 32768.f;
+		gRes = 0.070f;		// 0.070 dps/LSB (2000 dps full scale, datasheet G_So)
 		c = 0x0C;  // FS_G = 11 at bits[3:2], FS_125 = 0
 	}
 	else if (range == 1000) {
-		gRes = 1000.f / 32768.f;
+		gRes = 0.035f;		// 0.035 dps/LSB (1000 dps full scale, datasheet G_So)
 		c = 0x08;  // FS_G = 10 at bits[3:2]
 	}
 	else if (range == 500) {
-		gRes = 500.f / 32768.f;
+		gRes = 0.0175f;		// 0.0175 dps/LSB (500 dps full scale, datasheet G_So)
 		c = 0x04;  // FS_G = 01 at bits[3:2]
 	}
 	else if (range == 250){
-		gRes = 250.f / 32768.f;
+		gRes = 0.00875f;		// 0.00875 dps/LSB (250 dps full scale, datasheet G_So)
 		c = 0x00;  // FS_G = 00 at bits[3:2]
 	}
 	else {
@@ -147,12 +153,13 @@ void LSM6DSL::calibrateAccelGyro(calData* cal)
 	uint16_t packet_count = 256;
 	float gyro_bias[3] = { 0, 0, 0 }, accel_bias[3] = { 0, 0, 0 };
 
-	float  gyrosensitivity = 250.f / 32768.f;
+	float  gyrosensitivity = 0.00875f;		// dps/LSB at 250 dps full scale (datasheet G_So: 8.75 mdps/LSB)
 	float  accelsensitivity = 2.f / 32768.f;
 
 	// reset device
 	writeByteI2C(wire, IMUAddress, LSM6DSL_CTRL3_C, 0x01);
 	delay(100);
+	writeByteI2C(wire, IMUAddress, LSM6DSL_CTRL3_C, 0x44);	// BDU + IF_INC: output registers are not updated in the middle of a read (no half-old, half-new samples)
 
 	// 104 Hz ODR, ±2g accel, ±250dps gyro
 	setAccelODR(104);
@@ -195,6 +202,8 @@ void LSM6DSL::calibrateAccelGyro(calData* cal)
 	gyro_bias[1] /= packet_count;
 	gyro_bias[2] /= packet_count;
 
+	// Biases are in chip axes; output x = -chipY and y = chipX, so a vertical output x (geometries 4 and 6)
+	// is chip Y and a vertical output y (geometries 5 and 7) is chip X.
 	switch (geometryIndex) {
 	case 0:
 	case 1:
@@ -209,20 +218,20 @@ void LSM6DSL::calibrateAccelGyro(calData* cal)
 		break;
 	case 4:
 	case 6:
-		if (accel_bias[0] > 0.f) {
-			accel_bias[0] -= 1.f; // Remove gravity from the z-axis accelerometer bias calculation
-		}
-		else {
-			accel_bias[0] += 1.f;
-		}
-		break;
-	case 5:
-	case 7:
 		if (accel_bias[1] > 0.f) {
 			accel_bias[1] -= 1.f; // Remove gravity from the z-axis accelerometer bias calculation
 		}
 		else {
 			accel_bias[1] += 1.f;
+		}
+		break;
+	case 5:
+	case 7:
+		if (accel_bias[0] > 0.f) {
+			accel_bias[0] -= 1.f; // Remove gravity from the z-axis accelerometer bias calculation
+		}
+		else {
+			accel_bias[0] += 1.f;
 		}
 		break;
 	}

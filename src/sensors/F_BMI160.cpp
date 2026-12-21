@@ -46,9 +46,12 @@ void BMI160::update() {
 	if (!accelReady && !gyroReady) return;
 
 	int16_t IMUCount[6];                                          // used to read all 16 bytes at once from the accel/gyro
-	uint8_t rawData[12];                                          // x/y/z accel register data stored here
 
-	readBytesI2C(wire, IMUAddress, BMI160_GYR_X_L, 12, &rawData[0]);    // Read the 12 raw data registers into data array
+	// Read only the data whose ready flag was set: a sample that arrives after the status read is then
+	// left for the next update(), still flagged, instead of being read without its flag and never counted.
+	// rawData keeps the other sensor's last sample.
+	if (gyroReady) readBytesI2C(wire, IMUAddress, BMI160_GYR_X_L, accelReady ? 12 : 6, &rawData[0]);	// gyro (and accel)
+	else          readBytesI2C(wire, IMUAddress, BMI160_ACC_X_L, 6, &rawData[6]);	// accel only
 
 	uint32_t now = micros();
 	if (accelReady) accel.timestamp = now;

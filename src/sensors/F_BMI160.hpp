@@ -167,6 +167,7 @@ private:
 	float temperature = 0.f;
 	AccelData accel = { 0 };
 	GyroData gyro = { 0 };
+	uint8_t rawData[12] = { 0 };	// last data read; each sensor's part is refreshed only when its ready flag was set
 
 	calData calibration;
 	uint8_t IMUAddress;

@@ -108,7 +108,7 @@ public:
 	}
 private:
 	float aRes = 16.0 / 32768.0;			//ares value for full range (16g) readings
-	float gRes = 2000.0 / 32768.0;			//gres value for full range (2000dps) readings
+	float gRes = 0.070f;					// gyro resolution at 2000 dps full scale: 70 mdps/LSB (not 2000/32768)
 	int geometryIndex = 0;
 
 	int currentAccelODR = 104;
@@ -119,6 +119,7 @@ private:
 	float temperature = 0.f;
 	AccelData accel = { 0 };
 	GyroData gyro = { 0 };
+	uint8_t rawData[14] = { 0 };	// last data read; each sensor's part is refreshed only when its ready flag was set
 
 	calData calibration;
 	uint8_t IMUAddress;

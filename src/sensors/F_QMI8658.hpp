@@ -57,6 +57,10 @@
 #define QMI8658_REVISION_ID 0x01
 #define QMI8658_WHO_AM_I 0x00
 #define QMI8658_WHO_AM_I_DEFAULT_VALUE 0x05
+#define QMI8658A_REVISION_ID 0x7C		// REVISION_ID of the QMI8658A
+#define QMI8658_COD_STATUS 0x46
+#define QMI8658_CTRL_CMD_ACK 0x00
+#define QMI8658_CTRL_CMD_ON_DEMAND_CALIBRATION 0xA2
 #define QMI8658_DEFAULT_ADDRESS 0x6B
 
 class QMI8658 : public IMUBase {
@@ -114,6 +118,8 @@ private:
 	float aRes = 16.0 / 32768.0;			//ares value for full range (16g) readings
 	float gRes = 2000.0 / 32768.0;			//gres value for full range (2000dps) readings
 	int geometryIndex = 0;
+	bool isQMI8658A = false;		// REVISION_ID 0x7C: has Calibration-On-Demand, real ODRs differ from nominal
+	int runCOD();
 
 	int currentAccelODR = 500;
 	int currentGyroODR = 500;
@@ -123,6 +129,9 @@ private:
 	float temperature = 0.f;
 	AccelData accel = { 0 };
 	GyroData gyro = { 0 };
+	int16_t prevRawAccel[3] = { 0, 0, 0 }, prevRawGyro[3] = { 0, 0, 0 };	// last raw samples, for isNewSample()
+	bool accelCountedByChange = false, gyroCountedByChange = false;
+	uint32_t lastNewAccel = 0, lastNewGyro = 0;
 
 	calData calibration;
 	uint8_t IMUAddress;
