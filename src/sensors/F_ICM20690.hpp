@@ -140,7 +140,7 @@ private:
 	int geometryIndex = 0;
 
 	int currentODR = 1000;
-	int currentAccelLPF = 41;
+	int currentAccelLPF = 45;
 	int currentGyroLPF = 41;
 
 	float temperature = 0.f;

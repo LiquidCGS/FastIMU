@@ -35,7 +35,7 @@ int ICM20689::init(calData cal, uint8_t address)
 	setGyroRange(2000);
 	setAccelRange(16);
 	setGyroLPF(42);
-	setAccelLPF(41);
+	setAccelLPF(45);
 
 	// Configure Interrupts and Bypass Enable
 	// Set interrupt pin active high, push-pull, hold interrupt pin level HIGH until interrupt cleared,
@@ -278,8 +278,9 @@ int ICM20689::setAccelODR(int odr_hz) {
 // and all three ignore SMPLRT_DIV, so they would override the rate set with setGyroODR: they are left out.
 static const int ICM20689_GYRO_LPF_TABLE[] = {5, 10, 20, 41, 92, 176};
 static const uint8_t ICM20689_GYRO_LPF_CFG[] = {6, 5, 4, 3, 2, 1};
-static const int ICM20689_ACCEL_LPF_TABLE[] = {5, 10, 20, 41, 92, 184, 460};
-static const uint8_t ICM20689_ACCEL_LPF_CFG[] = {6, 5, 4, 3, 2, 1, 0};
+// A_DLPF_CFG (datasheet, ACCEL_CONFIG2): 0 and 1 are both 218 Hz here and 7 is the widest, unlike the MPU6500.
+static const int ICM20689_ACCEL_LPF_TABLE[] = {5, 10, 21, 45, 99, 218, 420};
+static const uint8_t ICM20689_ACCEL_LPF_CFG[] = {6, 5, 4, 3, 2, 1, 7};
 
 int ICM20689::setGyroLPF(int lpf_hz) {
 	if (lpf_hz == 0) {	// widest setting that keeps SMPLRT_DIV in use
