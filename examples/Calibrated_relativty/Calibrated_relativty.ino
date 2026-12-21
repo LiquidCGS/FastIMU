@@ -109,6 +109,11 @@ void setup() {
   IMU.setGyroLPF(LPF);
 }
 
+void printVector(const char* name, const float* v) {
+  Serial.println(name);
+  for (int i = 0; i < 3; i++) Serial.println(v[i]);
+}
+
 void loop() {
   if (Serial) {
     if (!flag) {
@@ -128,25 +133,14 @@ void loop() {
         Serial.println(F("MagCal: Move IMU in figure 8 until done!"));
         delay(5000);
         IMU.calibrateMag(&calib);
+        IMU.init(calib, IMU_ADDRESS);   //apply the new magnetometer calibration
       }
       Serial.println(F("Done!"));
-      Serial.println("A");
-      Serial.println(calib.accelBias[0]);
-      Serial.println(calib.accelBias[1]);
-      Serial.println(calib.accelBias[2]);
-      Serial.println("G");
-      Serial.println(calib.gyroBias[0]);
-      Serial.println(calib.gyroBias[1]);
-      Serial.println(calib.gyroBias[2]);
+      printVector("A", calib.accelBias);
+      printVector("G", calib.gyroBias);
       if (IMU.hasMagnetometer()) {
-        Serial.println("MB");
-        Serial.println(calib.magBias[0]);
-        Serial.println(calib.magBias[1]);
-        Serial.println(calib.magBias[2]);
-        Serial.println("MS");
-        Serial.println(calib.magScale[0]);
-        Serial.println(calib.magScale[1]);
-        Serial.println(calib.magScale[2]);
+        printVector("MB", calib.magBias);
+        printVector("MS", calib.magScale);
       }
       Serial.println(F("Saved Calibration!"));
       EEPROM.put(200, calib);

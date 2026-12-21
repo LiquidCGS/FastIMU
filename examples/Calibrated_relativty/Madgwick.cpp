@@ -33,9 +33,6 @@
 //============================================================================================
 // Functions
 
-//-------------------------------------------------------------------------------------------
-// AHRS algorithm update
-
 Madgwick::Madgwick() {
 	q0 = 1.0f;
 	q1 = 0.0f;
@@ -44,19 +41,11 @@ Madgwick::Madgwick() {
 	now = micros();
 }
 
-void Madgwick::update(float gx, float gy, float gz, float ax, float ay, float az, float mx, float my, float mz) {
-	float recipNorm;
-	float s0, s1, s2, s3;
-	float qDot1, qDot2, qDot3, qDot4;
-	float hx, hy;
-	float _2q0mx, _2q0my, _2q0mz, _2q1mx, _2bx, _2bz, _4bx, _4bz, _2q0, _2q1, _2q2, _2q3, _2q0q2, _2q2q3, q0q0, q0q1, q0q2, q0q3, q1q1, q1q2, q1q3, q2q2, q2q3, q3q3;
+//-------------------------------------------------------------------------------------------
+// Steps shared by both algorithms (kept in one place: written out twice they cost over 1 KB of flash)
 
-	// Use IMU algorithm if magnetometer measurement invalid (avoids NaN in magnetometer normalisation)
-	if((mx == 0.0f) && (my == 0.0f) && (mz == 0.0f)) {
-		updateIMU(gx, gy, gz, ax, ay, az);
-		return;
-	}
-	
+// Time step and rate of change of quaternion from gyroscope
+void Madgwick::gyroStep(float gx, float gy, float gz) {
 	now = micros();
 	// Set integration time by time elapsed since last filter update
 	delta_t = ((now - last_update) / (float)1000000.0f);
@@ -67,26 +56,73 @@ void Madgwick::update(float gx, float gy, float gz, float ax, float ay, float az
 	gy *= (float)0.0174533f;
 	gz *= (float)0.0174533f;
 
-	// Rate of change of quaternion from gyroscope
 	qDot1 = (float)0.5f * (-q1 * gx - q2 * gy - q3 * gz);
 	qDot2 = (float)0.5f * (q0 * gx + q2 * gz - q3 * gy);
 	qDot3 = (float)0.5f * (q0 * gy - q1 * gz + q3 * gx);
 	qDot4 = (float)0.5f * (q0 * gz + q1 * gy - q2 * gx);
+}
+
+void Madgwick::normalise(float& x, float& y, float& z) {
+	float recipNorm = invSqrt(x * x + y * y + z * z);
+	x *= recipNorm;
+	y *= recipNorm;
+	z *= recipNorm;
+}
+
+// Normalise the gradient step and apply it to the quaternion rate
+void Madgwick::applyStep(float s0, float s1, float s2, float s3) {
+	float recipNorm = invSqrt(s0 * s0 + s1 * s1 + s2 * s2 + s3 * s3); // normalise step magnitude
+	s0 *= recipNorm;
+	s1 *= recipNorm;
+	s2 *= recipNorm;
+	s3 *= recipNorm;
+
+	// Apply feedback step
+	qDot1 -= beta * s0;
+	qDot2 -= beta * s1;
+	qDot3 -= beta * s2;
+	qDot4 -= beta * s3;
+}
+
+void Madgwick::integrate() {
+	// Integrate rate of change of quaternion to yield quaternion
+	q0 += qDot1 * delta_t;
+	q1 += qDot2 * delta_t;
+	q2 += qDot3 * delta_t;
+	q3 += qDot4 * delta_t;
+
+	// Normalise quaternion
+	float recipNorm = invSqrt(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3);
+	q0 *= recipNorm;
+	q1 *= recipNorm;
+	q2 *= recipNorm;
+	q3 *= recipNorm;
+}
+
+//-------------------------------------------------------------------------------------------
+// AHRS algorithm update
+
+void Madgwick::update(float gx, float gy, float gz, float ax, float ay, float az, float mx, float my, float mz) {
+	float s0, s1, s2, s3;
+	float hx, hy;
+	float _2q0mx, _2q0my, _2q0mz, _2q1mx, _2bx, _2bz, _4bx, _4bz, _2q0, _2q1, _2q2, _2q3, _2q0q2, _2q2q3, q0q0, q0q1, q0q2, q0q3, q1q1, q1q2, q1q3, q2q2, q2q3, q3q3;
+
+	// Use IMU algorithm if magnetometer measurement invalid (avoids NaN in magnetometer normalisation)
+	if((mx == 0.0f) && (my == 0.0f) && (mz == 0.0f)) {
+		updateIMU(gx, gy, gz, ax, ay, az);
+		return;
+	}
+
+	gyroStep(gx, gy, gz);
 
 	// Compute feedback only if accelerometer measurement valid (avoids NaN in accelerometer normalisation)
 	if(!((ax == (float)0.0f) && (ay == (float)0.0f) && (az == (float)0.0f))) {
 
 		// Normalise accelerometer measurement
-		recipNorm = invSqrt(ax * ax + ay * ay + az * az);
-		ax *= recipNorm;
-		ay *= recipNorm;
-		az *= recipNorm;
+		normalise(ax, ay, az);
 
 		// Normalise magnetometer measurement
-		recipNorm = invSqrt(mx * mx + my * my + mz * mz);
-		mx *= recipNorm;
-		my *= recipNorm;
-		mz *= recipNorm;
+		normalise(mx, my, mz);
 
 		// Auxiliary variables to avoid repeated arithmetic
 		_2q0mx = (float)2.0f * q0 * mx;
@@ -123,66 +159,26 @@ void Madgwick::update(float gx, float gy, float gz, float ax, float ay, float az
 		s1 = _2q3 * ((float)2.0f * q1q3 - _2q0q2 - ax) + _2q0 * ((float)2.0f * q0q1 + _2q2q3 - ay) - (float)4.0f * q1 * (1 - (float)2.0f * q1q1 - (float)2.0f * q2q2 - az) + _2bz * q3 * (_2bx * ((float)0.5f - q2q2 - q3q3) + _2bz * (q1q3 - q0q2) - mx) + (_2bx * q2 + _2bz * q0) * (_2bx * (q1q2 - q0q3) + _2bz * (q0q1 + q2q3) - my) + (_2bx * q3 - _4bz * q1) * (_2bx * (q0q2 + q1q3) + _2bz * ((float)0.5f - q1q1 - q2q2) - mz);
 		s2 = -_2q0 * ((float)2.0f * q1q3 - _2q0q2 - ax) + _2q3 * ((float)2.0f * q0q1 + _2q2q3 - ay) - (float)4.0f * q2 * (1 - (float)2.0f * q1q1 - (float)2.0f * q2q2 - az) + (-_4bx * q2 - _2bz * q0) * (_2bx * ((float)0.5f - q2q2 - q3q3) + _2bz * (q1q3 - q0q2) - mx) + (_2bx * q1 + _2bz * q3) * (_2bx * (q1q2 - q0q3) + _2bz * (q0q1 + q2q3) - my) + (_2bx * q0 - _4bz * q2) * (_2bx * (q0q2 + q1q3) + _2bz * ((float)0.5f - q1q1 - q2q2) - mz);
 		s3 = _2q1 * ((float)2.0f * q1q3 - _2q0q2 - ax) + _2q2 * ((float)2.0f * q0q1 + _2q2q3 - ay) + (-_4bx * q3 + _2bz * q1) * (_2bx * ((float)0.5f - q2q2 - q3q3) + _2bz * (q1q3 - q0q2) - mx) + (-_2bx * q0 + _2bz * q2) * (_2bx * (q1q2 - q0q3) + _2bz * (q0q1 + q2q3) - my) + _2bx * q1 * (_2bx * (q0q2 + q1q3) + _2bz * ((float)0.5f - q1q1 - q2q2) - mz);
-		recipNorm = invSqrt(s0 * s0 + s1 * s1 + s2 * s2 + s3 * s3); // normalise step magnitude
-		s0 *= recipNorm;
-		s1 *= recipNorm;
-		s2 *= recipNorm;
-		s3 *= recipNorm;
-
-		// Apply feedback step
-		qDot1 -= beta * s0;
-		qDot2 -= beta * s1;
-		qDot3 -= beta * s2;
-		qDot4 -= beta * s3;
+		applyStep(s0, s1, s2, s3);
 	}
 
-	// Integrate rate of change of quaternion to yield quaternion
-	q0 += qDot1 * delta_t;
-	q1 += qDot2 * delta_t;
-	q2 += qDot3 * delta_t;
-	q3 += qDot4 * delta_t;
-
-	// Normalise quaternion
-	recipNorm = invSqrt(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3);
-	q0 *= recipNorm;
-	q1 *= recipNorm;
-	q2 *= recipNorm;
-	q3 *= recipNorm;
+	integrate();
 }
 
 //-------------------------------------------------------------------------------------------
 // IMU algorithm update
 
 void Madgwick::updateIMU(float gx, float gy, float gz, float ax, float ay, float az) {
-	float recipNorm;
 	float s0, s1, s2, s3;
-	float qDot1, qDot2, qDot3, qDot4;
 	float _2q0, _2q1, _2q2, _2q3, _4q0, _4q1, _4q2 ,_8q1, _8q2, q0q0, q1q1, q2q2, q3q3;
 
-	// Convert gyroscope degrees/sec to radians/sec
-	gx *= (float)0.0174533f;
-	gy *= (float)0.0174533f;
-	gz *= (float)0.0174533f;
-	
-	now = micros();
-	// Set integration time by time elapsed since last filter update
-	delta_t = ((now - last_update) / (float)1000000.0f);
-	last_update = now;
-
-	// Rate of change of quaternion from gyroscope
-	qDot1 = (float)0.5f * (-q1 * gx - q2 * gy - q3 * gz);
-	qDot2 = (float)0.5f * (q0 * gx + q2 * gz - q3 * gy);
-	qDot3 = (float)0.5f * (q0 * gy - q1 * gz + q3 * gx);
-	qDot4 = (float)0.5f * (q0 * gz + q1 * gy - q2 * gx);
+	gyroStep(gx, gy, gz);
 
 	// Compute feedback only if accelerometer measurement valid (avoids NaN in accelerometer normalisation)
 	if(!((ax == 0.0f) && (ay == 0.0f) && (az == 0.0f))) {
 
 		// Normalise accelerometer measurement
-		recipNorm = invSqrt(ax * ax + ay * ay + az * az);
-		ax *= recipNorm;
-		ay *= recipNorm;
-		az *= recipNorm;
+		normalise(ax, ay, az);
 
 		// Auxiliary variables to avoid repeated arithmetic
 		_2q0 = (float)2.0f * q0;
@@ -204,31 +200,10 @@ void Madgwick::updateIMU(float gx, float gy, float gz, float ax, float ay, float
 		s1 = _4q1 * q3q3 - _2q3 * ax + 4.0f * q0q0 * q1 - _2q0 * ay - _4q1 + _8q1 * q1q1 + _8q1 * q2q2 + _4q1 * az;
 		s2 = (float)4.0f * q0q0 * q2 + _2q0 * ax + _4q2 * q3q3 - _2q3 * ay - _4q2 + _8q2 * q1q1 + _8q2 * q2q2 + _4q2 * az;
 		s3 = (float)4.0f * q1q1 * q3 - _2q1 * ax + 4.0f * q2q2 * q3 - _2q2 * ay;
-		recipNorm = invSqrt(s0 * s0 + s1 * s1 + s2 * s2 + s3 * s3); // normalise step magnitude
-		s0 *= recipNorm;
-		s1 *= recipNorm;
-		s2 *= recipNorm;
-		s3 *= recipNorm;
-
-		// Apply feedback step
-		qDot1 -= beta * s0;
-		qDot2 -= beta * s1;
-		qDot3 -= beta * s2;
-		qDot4 -= beta * s3;
+		applyStep(s0, s1, s2, s3);
 	}
 
-	// Integrate rate of change of quaternion to yield quaternion
-	q0 += qDot1 * delta_t;
-	q1 += qDot2 * delta_t;
-	q2 += qDot3 * delta_t;
-	q3 += qDot4 * delta_t;
-
-	// Normalise quaternion
-	recipNorm = invSqrt(q0 * q0 + q1 * q1 + q2 * q2 + q3 * q3);
-	q0 *= recipNorm;
-	q1 *= recipNorm;
-	q2 *= recipNorm;
-	q3 *= recipNorm;
+	integrate();
 }
 
 //-------------------------------------------------------------------------------------------

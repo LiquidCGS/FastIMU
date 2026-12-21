@@ -104,6 +104,7 @@ void loop() {
         Serial.println("Magnetometer calibration: move IMU in figure 8 pattern until done.");
         delay(5000);
         IMU.calibrateMag(&calib);
+        IMU.init(calib, IMU_ADDRESS);   //apply the new magnetometer calibration
         Serial.println("Magnetic calibration done!");
       }
       Serial.println("IMU Calibration complete!");

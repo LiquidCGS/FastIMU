@@ -27,6 +27,11 @@ class Madgwick {
     uint32_t now = 0;        // used to calculate integration interval
     uint32_t last_update = 0; // used to calculate integration interval
     static float invSqrt(float x);
+    static void normalise(float& x, float& y, float& z);
+    void gyroStep(float gx, float gy, float gz);
+    void applyStep(float s0, float s1, float s2, float s3);
+    void integrate();
+    float qDot1, qDot2, qDot3, qDot4;	// rate of change of the quaternion, built up during an update
     float beta;				// algorithm gain
     float q0;
     float q1;
