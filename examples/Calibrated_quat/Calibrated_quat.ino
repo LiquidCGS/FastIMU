@@ -84,9 +84,9 @@ void setup() {
   }
   delay(5000);
   IMU.init(calib, IMU_ADDRESS);
+#endif
 
   filter.begin(0.2f);
-#endif
 }
 
 void loop() {

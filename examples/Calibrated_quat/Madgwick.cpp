@@ -44,6 +44,12 @@ Madgwick::Madgwick() {
 	now = micros();
 }
 
+// Set the filter gain and start timing from here: otherwise the first update would integrate over all the time since power-on
+void Madgwick::begin(float confBeta) {
+	beta = confBeta;
+	last_update = micros();
+}
+
 void Madgwick::update(float gx, float gy, float gz, float ax, float ay, float az, float mx, float my, float mz) {
 	float recipNorm;
 	float s0, s1, s2, s3;
