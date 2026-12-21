@@ -89,6 +89,7 @@ private:
 	int geometryIndex = 0;
 	int currentMagODR = 30;
 	MagData mag = { 0 };
+	uint8_t lastRaw[8] = { 0 };	// data registers of the last sample, to spot stale re-reads
 	BMM150TrimData trim = {};
 
 	calData calibration;

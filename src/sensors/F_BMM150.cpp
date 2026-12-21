@@ -33,9 +33,9 @@ int BMM150::init(calData cal, uint8_t address)
 	setMagODR(30);
 	rmwByteI2C(wire, IMUAddress, BMM150_CONFIG, 0x06, 0x00);	// Opmode bits[2:1] = 00: normal mode (reset value 11 = sleep)
 
-	// Regular preset repetitions
+	// Regular preset repetitions: nXY = 1 + 2 * REPXY = 9, nZ = 1 + REPZ = 15
 	writeByteI2C(wire, IMUAddress, BMM150_REPXY, 0x04);
-	writeByteI2C(wire, IMUAddress, BMM150_REPZ, 0x07);
+	writeByteI2C(wire, IMUAddress, BMM150_REPZ, 0x0E);
 
 	// Enable all axes (DIS_X/Y/Z bits 3:5 = 0)
 	writeByteI2C(wire, IMUAddress, BMM150_INT1, 0x00);
@@ -107,7 +107,11 @@ void BMM150::update()
 	readBytesI2C(wire, IMUAddress, BMM150_DATAX, 8, &rawData[0]);
 
 	if (!(rawData[6] & 0x01)) return; // data ready bit
-	
+	// Data ready can be set while the data registers still hold the previous sample; the new one follows about
+	// 2 ms later, flagged again. A read identical to the last sample is that stale copy, not a new sample.
+	if (memcmp(rawData, lastRaw, sizeof(lastRaw)) == 0) return;
+	memcpy(lastRaw, rawData, sizeof(lastRaw));
+
 	mag.timestamp = micros();
 
 	// X and Y: 13-bit signed (sign-extend from bit 12)
@@ -126,7 +130,9 @@ void BMM150::update()
 	float my = (compensateY(rawY, rhall) - calibration.magBias[1]) * calibration.magScale[1];
 	float mz = (compensateZ(rawZ, rhall) - calibration.magBias[2]) * calibration.magScale[2];
 
-	float mArr[3] = {mx, my, mz};
+	// The BMM150's own Z points into the package. Turn the frame 180 degrees about X so Z points up when the chip is
+	// face up, like the other drivers (checked against an MPU6050's gyro on hardware).
+	float mArr[3] = {mx, -my, -mz};
 	const int8_t* gm = GEO_MAP[geometryIndex];
 	mag.magX = applyGeo(gm[0], mArr);
 	mag.magY = applyGeo(gm[1], mArr);
