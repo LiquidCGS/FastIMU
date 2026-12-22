@@ -121,7 +121,7 @@ void printVector(const char* name, const float* v) {
 }
 
 void loop() {
-  if (Serial) {
+  if (Serial.dtr()) {
     if (!flag) {
       Serial.println(F("Calibrate? (y/n)"));
     }

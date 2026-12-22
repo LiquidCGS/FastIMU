@@ -3,7 +3,7 @@
 #include "EEPROM.h"
 #include <Wire.h>
 
-//This example is for use with the Relativty steamvr driver. it outputs a rotation quaternion over HID that the driver can interpret as HMD rotation.
+//This example is for use with the HadesVR steamvr driver. it outputs the calibrated sensor data over HID, the driver turns it into HMD rotation.
 
 #define IMU_ADDRESS 0x68    //Change to the address of the IMU
 MPU6050 IMU;                //Change to the name of any supported IMU
@@ -34,7 +34,13 @@ struct __attribute__((packed)) HMDRAWPacket
 
   uint16_t HMDData;
 
-  uint8_t Padding[42];
+  //New in packet type 4, everything above is the same as in type 3.
+  //Time of each sensor's last new sample in microseconds, it wraps around to 0 every ~71 minutes.
+  uint32_t AccTimestamp;
+  uint32_t GyroTimestamp;
+  uint32_t MagTimestamp;
+
+  uint8_t Padding[30];
 };
 static_assert(sizeof(HMDRAWPacket) == 63, "has to match the size of the HID report");
 static HMDRAWPacket HMDRawData;
@@ -83,7 +89,7 @@ void setup() {
       ;
     }
   }
-  HMDRawData.PacketID = 3;
+  HMDRawData.PacketID = 4;    //raw sensor data with timestamps
 }
 
 //Values past what the packet can hold are capped, instead of wrapping around to the opposite sign.
@@ -92,7 +98,7 @@ int16_t toInt16(float value) {
 }
 
 void loop() {
-  if (Serial) {
+  if (Serial.dtr()) {
     if (!flag) {
       Serial.println("Serial monitor open, do you want to enter calibration mode? (y/n)");
     }
@@ -173,5 +179,9 @@ void loop() {
   HMDRawData.GyroY = toInt16(IMUGyro.gyroY * 16);
   HMDRawData.GyroZ = toInt16(IMUGyro.gyroZ * 16);
 	
+  HMDRawData.AccTimestamp = IMUAccel.timestamp;
+  HMDRawData.GyroTimestamp = IMUGyro.timestamp;
+  HMDRawData.MagTimestamp = IMUMag.timestamp;   //stays at 0 without a magnetometer
+
   HID().SendReport(1, &HMDRawData, sizeof(HMDRawData));
 }
