@@ -19,17 +19,19 @@ ICM20948 IMU;                //Change to the name of any supported IMU!
 
 #define FILTER_MAX_BETA 0.15
 #define FILTER_MIN_BETA 0.015
-#define FILTER_DROPOFF  0.8      //filter values
+#define FILTER_MAX_SPEED 175.f    //turn speed where beta reaches its maximum, in dps
+#define FILTER_SMOOTHING 0.057f   //how long beta takes to follow the turn speed, in seconds
 
-#define ODR 250
-#define LPF 100
+#define ODR 250     //highest sample rate, in hz. A Pro Micro can process a bit under 300
+#define GYRO_LPF 100   //filter cutoffs, in hz. Lower is smoother, but adds delay
+#define ACCEL_LPF 45
 
 calData calib = { 0 };  //Calibration data
 AccelData IMUAccel;    //Sensor data
 GyroData IMUGyro;
 MagData IMUMag;
 
-GyroData GyroVel;   //used for angular velocity based filter beta
+GyroData GyroVel;   //smoothed angular velocity, used for the filter beta
 
 Madgwick filter;
 bool flag;
@@ -56,6 +58,15 @@ float quat[4];
 #ifdef TinyUSB
   Adafruit_USBD_HID TinyUSB_HID(_hidReportDescriptor, sizeof(_hidReportDescriptor), HID_ITF_PROTOCOL_NONE, 2, false);
 #endif
+
+//Sensors round up to the next rate they support, so this asks for less until they run at ODR or slower.
+void setRates() {
+  for (int odr = ODR; IMU.setAccelODR(odr) > ODR; odr -= 25);
+  for (int odr = ODR; IMU.setGyroODR(odr) > ODR; odr -= 25);
+  IMU.setMagODR(ODR);
+  IMU.setAccelLPF(ACCEL_LPF);
+  IMU.setGyroLPF(GYRO_LPF);
+}
 
 //Restarts the filter and settles it on the current orientation, with a high gain.
 //Needed before use, and after any long pause without filter updates (like a calibration).
@@ -108,11 +119,7 @@ void setup() {
   }
 
   warmUpFilter();
-  IMU.setAccelODR(ODR);
-  IMU.setGyroODR(ODR);
-  IMU.setMagODR(ODR);
-  IMU.setAccelLPF(LPF);
-  IMU.setGyroLPF(LPF);
+  setRates();
 }
 
 void printVector(const char* name, const float* v) {
@@ -152,11 +159,7 @@ void loop() {
       EEPROM.put(200, calib);
       EEPROM.put(100, 99);
       delay(1000);
-      IMU.setAccelODR(ODR);
-      IMU.setGyroODR(ODR);
-      IMU.setMagODR(ODR);
-      IMU.setAccelLPF(LPF);
-      IMU.setGyroLPF(LPF);
+      setRates();
       warmUpFilter();
     }
   }
@@ -176,8 +179,9 @@ void loop() {
     lastGyroTs  = IMUGyro.timestamp;
 
     float Av = GyroVel.gyroX * GyroVel.gyroX + GyroVel.gyroY * GyroVel.gyroY + GyroVel.gyroZ * GyroVel.gyroZ;
-    if (Av > 100.f) Av = 100.f;
-    filter.changeBeta(Av * (FILTER_MAX_BETA - FILTER_MIN_BETA) / 100 + FILTER_MIN_BETA);
+    Av /= FILTER_MAX_SPEED * FILTER_MAX_SPEED;
+    if (Av > 1.f) Av = 1.f;
+    filter.changeBeta(Av * (FILTER_MAX_BETA - FILTER_MIN_BETA) + FILTER_MIN_BETA);
 
     if (IMU.hasMagnetometer()) {
       IMU.getMag(&IMUMag);
@@ -191,12 +195,11 @@ void loop() {
       filter.updateIMU(IMUGyro.gyroX, IMUGyro.gyroY, IMUGyro.gyroZ, IMUAccel.accelX, IMUAccel.accelY, IMUAccel.accelZ);
     }
 
-    GyroVel.gyroX += IMUGyro.gyroX * filter.delta_t;
-    GyroVel.gyroY += IMUGyro.gyroY * filter.delta_t;
-    GyroVel.gyroZ += IMUGyro.gyroZ * filter.delta_t;
-    GyroVel.gyroX *= FILTER_DROPOFF;
-    GyroVel.gyroY *= FILTER_DROPOFF;
-    GyroVel.gyroZ *= FILTER_DROPOFF;
+    //based on elapsed time, so it behaves the same at any update rate
+    float follow = filter.delta_t / (FILTER_SMOOTHING + filter.delta_t);
+    GyroVel.gyroX += (IMUGyro.gyroX - GyroVel.gyroX) * follow;
+    GyroVel.gyroY += (IMUGyro.gyroY - GyroVel.gyroY) * follow;
+    GyroVel.gyroZ += (IMUGyro.gyroZ - GyroVel.gyroZ) * follow;
   }
 
   quat[0] = filter.getQuatW();

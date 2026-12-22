@@ -9,6 +9,10 @@
 MPU6050 IMU;                //Change to the name of any supported IMU
 #define IMU_GEOMETRY 0		//Change to your current IMU geometry (check docs for a reference pic).
 
+#define ODR 500             //Highest sample rate, in hz. A Pro Micro can send about 500 packets per second
+#define GYRO_LPF 100        //Filter cutoffs, in hz. Lower is smoother, but adds delay
+#define ACCEL_LPF 45
+
 // Currently supported IMUS: MPU9255 MPU9250 MPU6886 MPU6500 MPU6050 ICM20689 ICM20690 ICM20948 BMI055 BMX055 BMI160 LSM6DS3 LSM6DSL QMI8658
 
 calData calib = { 0 };  //Calibration data
@@ -65,6 +69,16 @@ static const uint8_t _hidReportDescriptor[] PROGMEM = {
 
 };
 
+//Sensors round up to the next rate they support, so this asks for less until they run at ODR or slower.
+//IMU.init() resets all of this, so it has to be called after it.
+void setRates() {
+  for (int odr = ODR; IMU.setAccelODR(odr) > ODR; odr -= 25);
+  for (int odr = ODR; IMU.setGyroODR(odr) > ODR; odr -= 25);
+  IMU.setMagODR(ODR);
+  IMU.setAccelLPF(ACCEL_LPF);
+  IMU.setGyroLPF(GYRO_LPF);
+}
+
 void setup() {
   Wire.begin();
   Wire.setClock(400000); //400khz clock
@@ -89,6 +103,7 @@ void setup() {
       ;
     }
   }
+  setRates();
   HMDRawData.PacketID = 4;    //raw sensor data with timestamps
 }
 
@@ -119,6 +134,7 @@ void loop() {
         IMU.init(calib, IMU_ADDRESS);   //apply the new magnetometer calibration
         Serial.println("Magnetic calibration done!");
       }
+      setRates();
       Serial.println("IMU Calibration complete!");
       Serial.println("Accel biases X/Y/Z: ");
       Serial.print(calib.accelBias[0]);
